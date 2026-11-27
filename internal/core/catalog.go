@@ -12,6 +12,12 @@ type CatalogKey struct {
 	ModelType ModelType
 }
 
+type DiffractLLMModel struct {
+	Provider Provider
+	Name     string
+	Created  int64
+}
+
 func (c CatalogKey) SlashKey() string {
 	return string(c.Provider) + "/" + c.ModelName
 }

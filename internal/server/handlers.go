@@ -128,7 +128,9 @@ func (ds *DiffractLLMServer) GenericRequestHandler(w http.ResponseWriter, r *htt
 	rctx := ds.CtxPool.Acquire(r.Context(), r, w)
 	var body *bytes.Buffer
 	defer func() {
-		ds.HookEngine.RunPostCallHooks(rctx)
+		if !desc.RequestKind.IsMetadata() {
+			ds.HookEngine.RunPostCallHooks(rctx)
+		}
 		ds.logRequest(rctx)
 		rctx.BodyBytes = nil // never alias a buffer another request may own
 		putBody(body)        // after post-call hooks: metrics copies BodyBytes there
@@ -146,6 +148,15 @@ func (ds *DiffractLLMServer) GenericRequestHandler(w http.ResponseWriter, r *htt
 		return
 	}
 	rctx.Mark(core.StageAuth)
+
+	switch desc.RequestKind {
+	case core.ModelsRequest:
+		ds.listSDKModels(rctx, desc)
+		return
+	case core.ModelRetrieveRequest:
+		ds.retrieveSDKModel(rctx, desc)
+		return
+	}
 
 	// Read the complete body
 	buf, err := ds.readBody(rctx)

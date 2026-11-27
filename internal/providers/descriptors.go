@@ -20,6 +20,18 @@ type RouteDescriptor struct {
 	AddToRoute         bool
 }
 
+func ServesModelType(t core.ModelType) bool {
+	if t == core.ModelTypeUnknown {
+		return false
+	}
+	for i := range OpenAIDescriptors {
+		if OpenAIDescriptors[i].AddToRoute && OpenAIDescriptors[i].RequestKind.ModelType() == t {
+			return true
+		}
+	}
+	return false
+}
+
 var OpenAIDescriptors = []RouteDescriptor{
 	{
 		SDK:         core.ProviderOpenAI,
@@ -44,12 +56,32 @@ var OpenAIDescriptors = []RouteDescriptor{
 			}
 			return "", openaiprovider.ToOpenAIChatCompletionStreamResponse(diffresChunk)
 		},
-		FromDiffractError: func(err *core.DiffractLLMError) (event string, payload any) {
-			return "", openaiprovider.ToOpenAIError(err)
-		},
+		FromDiffractError: openAIError,
 		StreamDone: func() (event string, payload []byte) {
 			return "", []byte("[DONE]")
 		},
 		AddToRoute: true,
 	},
+	{
+		SDK:               core.ProviderOpenAI,
+		Method:            http.MethodGet,
+		Path:              "/v1/models",
+		RequestKind:       core.ModelsRequest,
+		FromDiffract:      func(res any) any { return openaiprovider.ToOpenAIModelList(res.([]core.DiffractLLMModel)) },
+		FromDiffractError: openAIError,
+		AddToRoute:        true,
+	},
+	{
+		SDK:               core.ProviderOpenAI,
+		Method:            http.MethodGet,
+		Path:              "/v1/models/*model_id",
+		RequestKind:       core.ModelRetrieveRequest,
+		FromDiffract:      func(res any) any { return openaiprovider.ToOpenAIModel(res.(core.DiffractLLMModel)) },
+		FromDiffractError: openAIError,
+		AddToRoute:        true,
+	},
+}
+
+func openAIError(err *core.DiffractLLMError) (event string, payload any) {
+	return "", openaiprovider.ToOpenAIError(err)
 }

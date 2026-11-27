@@ -42,6 +42,7 @@ const (
 	CodeForbidden          ErrorCode = "forbidden"
 	CodeBudgetExceeded     ErrorCode = "budget_exceeded"
 	CodeInvalidBudget      ErrorCode = "invalid_budget"
+	CodeModelNotFound      ErrorCode = "model_not_found"
 )
 
 type ExtraDetails map[string]interface{}
@@ -418,5 +419,18 @@ func NewUnpricedModel(key CatalogKey) *DiffractLLMError {
 		StatusCode:    http.StatusBadRequest,
 		Component:     "pricing",
 		Details:       map[string]any{"model": key.SlashKey()},
+	}
+}
+
+func NewModelNotFound(id string) *DiffractLLMError {
+	param := "model"
+	return &DiffractLLMError{
+		ErrorCategory: ErrorCategoryClient,
+		Code:          CodeModelNotFound,
+		Message:       fmt.Sprintf("The model `%s` does not exist or you do not have access to it.", id),
+		Type:          "invalid_request_error",
+		StatusCode:    http.StatusNotFound,
+		Component:     "models",
+		Parameter:     &param,
 	}
 }

@@ -13,7 +13,12 @@ const (
 	TranscriptionRequest RequestKind = "transcription"
 	ModerationRequest    RequestKind = "moderation"
 	ModelsRequest        RequestKind = "models"
+	ModelRetrieveRequest RequestKind = "model_retrieve"
 )
+
+func (k RequestKind) IsMetadata() bool {
+	return k == ModelsRequest || k == ModelRetrieveRequest
+}
 
 func (k RequestKind) ModelType() ModelType {
 	switch k {

@@ -37,12 +37,7 @@ AGENTS.md
 _review/
 brand
 
+agentkit
 .trail
 opencode.json
-
-# agentkit (added by agentkit/scripts/install.sh)
-!/agentkit/**/*.md
 /.agentkit-backup/
-/_review/
-
-agentkit

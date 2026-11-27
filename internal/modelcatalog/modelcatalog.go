@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"go.uber.org/zap"
 )
@@ -21,6 +22,7 @@ type ModelSnapshot struct {
 	entries    []core.ModelMetadata
 	metadata   map[core.CatalogKey]*core.ModelMetadata
 	byProvider map[core.Provider]map[string]struct{}
+	syncedAt   time.Time
 }
 
 type BasePricingSnapshot struct {
@@ -217,8 +219,19 @@ func (c *ModelCatalog) loadModels() error {
 		names[md.ModelName] = struct{}{}
 	}
 
-	c.models.Store(&ModelSnapshot{entries: models, metadata: metadata, byProvider: byProvider})
+	syncedAt, err := c.store.LatestModelSync()
+	if err != nil {
+		return fmt.Errorf("load model sync time: %w", err)
+	}
+	c.models.Store(&ModelSnapshot{entries: models, metadata: metadata, byProvider: byProvider, syncedAt: syncedAt})
 	return nil
+}
+
+func (c *ModelCatalog) LastSyncAt() time.Time {
+	if snap := c.models.Load(); snap != nil {
+		return snap.syncedAt
+	}
+	return time.Time{}
 }
 
 func (c *ModelCatalog) loadBasePricing() error {
