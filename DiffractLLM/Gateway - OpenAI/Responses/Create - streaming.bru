@@ -1,0 +1,42 @@
+meta {
+  name: Create - streaming
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{URL}}/openai/v1/responses
+  body: json
+  auth: inherit
+}
+
+headers {
+  Authorization: {{DIFFRACTLLM-TOKEN}}
+  Content-Type: application/json
+  x-diffract-credential-id: {{CREDENTIAL_ID}}
+}
+
+body:json {
+  {
+    "model": "openai/gpt-4o",
+    "input": "Count from one to ten.",
+    "stream": true
+  }
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
+
+docs {
+  Server-sent events, forwarded as OpenAI sends them: each frame has an `event:` line and a
+  `data:` line. There is no `data: [DONE]`. The stream ends after `response.completed`,
+  `response.incomplete`, `response.failed` or `error`.
+  
+  - Usage comes only in the terminal event, so the gateway bills there. A stream cut before it
+    costs 0.
+  - Tool calls are recorded from `response.output_item.added` and `response.output_item.done`.
+  - A frame larger than 10 MB ends the stream with an `error` event (502).
+  - When the gateway ends the stream itself, it writes an `error` event in OpenAI's format.
+}

@@ -1,0 +1,57 @@
+meta {
+  name: List requests
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{URL}}/v1/admin/metrics/requests?from={{from}}&to={{to}}&offset=0&limit=50
+  body: none
+  auth: inherit
+}
+
+params:query {
+  from: {{from}}
+  to: {{to}}
+  offset: 0
+  limit: 50
+}
+
+script:post-response {
+  // Remember the newest request so "Request detail" and "Request payload" work next.
+  const first = res.getBody()?.rows?.[0];
+  if (first) bru.setVar("eventId", first.id);
+}
+
+settings {
+  encodeUrl: true
+}
+
+docs {
+  One page of requests, newest first. `limit` defaults to 50, max 200 (`max_page`).
+  `total` is the row count for the whole window, for the pager.
+
+  `result` is one of `ok`, `rejected`, `upstream_error`, `gateway_error`, `client_abort` (cancelled).
+  `id` is the event id used by detail and payload (not the client's `X-Request-ID`).
+
+  ```json
+  {
+    "total": 1284,
+    "rows": [
+      {
+        "id": "019a1f3c-7d2e-7b41-9c55-2f1e8a6b0d42",
+        "started_at": "2026-10-01T19:44:51.302Z",
+        "request_kind": "chat",
+        "model": "gpt-4o",
+        "latency_ms": 912.4,
+        "input_tokens": 1284,
+        "output_tokens": 902,
+        "cost_usd": 0.01159,
+        "http_status": 200,
+        "result": "ok",
+        "client_id": "acme-prod"
+      }
+    ]
+  }
+  ```
+}

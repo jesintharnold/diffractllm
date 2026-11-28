@@ -1,0 +1,20 @@
+meta {
+  name: Get budget
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{URL}}/v1/admin/budgets/:id
+  body: none
+  auth: inherit
+}
+
+params:path {
+  id: 01a0c52b-2905-7504-aef3-455c0299c692
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

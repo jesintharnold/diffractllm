@@ -1,0 +1,45 @@
+meta {
+  name: Create - with web search
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{URL}}/openai/v1/responses
+  body: json
+  auth: inherit
+}
+
+headers {
+  Authorization: {{DIFFRACTLLM-TOKEN}}
+  Content-Type: application/json
+  x-diffract-credential-id: {{CREDENTIAL_ID}}
+}
+
+body:json {
+  {
+    "model": "openai/gpt-4o",
+    "input": "What is the weather in Paris today?",
+    "tools": [
+      { "type": "web_search", "search_context_size": "low" }
+    ]
+  }
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
+
+docs {
+  A built-in tool that OpenAI runs and bills per call.
+  
+  - The metrics row has a tool call with type `web_search` and executor `provider`.
+  - The cost is tokens plus one search per call, at the model's `search_context_size` rate
+    (`low` here; the default is `medium`).
+  - The count is `tool_usage.web_search.num_requests` when OpenAI sends it, else the number of
+    `web_search_call` items.
+  - Code interpreter (`"type": "code_interpreter"`) is billed per distinct container, at the
+    `openai/container` row rate.
+  - The image generation tool bills its tokens at the image model's row (default `gpt-image-2`).
+}

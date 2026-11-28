@@ -1,0 +1,36 @@
+meta {
+  name: Retrieve
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{URL}}/openai/v1/responses/{{RESPONSE_ID}}
+  body: none
+  auth: inherit
+}
+
+headers {
+  Authorization: {{DIFFRACTLLM-TOKEN}}
+  x-diffract-credential-id: {{CREDENTIAL_ID}}
+}
+
+tests {
+  test("200 with the same id", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.id).to.equal(bru.getVar("RESPONSE_ID"));
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
+
+docs {
+  Reads a stored response. There is no model, so the pinned credential decides the provider.
+  
+  - The pin header is always required.
+  - Not billed: no price lookup, no budget check, no tool calls recorded.
+  - The query string is forwarded as it is (for example `include[]=...`). `stream=true` gets 400.
+}

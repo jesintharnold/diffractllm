@@ -1,0 +1,88 @@
+meta {
+  name: Request detail
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{URL}}/v1/admin/metrics/requests/:id
+  body: none
+  auth: inherit
+}
+
+params:path {
+  id: {{eventId}}
+}
+
+settings {
+  encodeUrl: true
+}
+
+docs {
+  Everything about one request. `eventId` is set by "List requests"; 404 if unknown.
+
+  - `tokens.billed` = input + output (cached tokens are part of input).
+  - `cost.lines` are recomputed from the stored rate and usage, so they sum to `total_usd`.
+    `unit_cost_usd` is per unit (show tokens per 1M). Zero lines are left out.
+  - `pipeline`: back-to-back stages, Âµs from the request start; unreached steps are left out.
+  - `ttft_ms`: streams only. `upstream.http_status` is the last status, retries included.
+  - `payload_state`: `none` / `ready` / `truncated` — whether "Request payload" has bodies.
+
+  ```json
+  {
+    "id": "019a1f3c-7d2e-7b41-9c55-2f1e8a6b0d42",
+    "request_id": "7f0c2a1e-client-supplied",
+    "started_at": "2026-10-01T19:44:51.302Z",
+    "request_kind": "chat",
+    "endpoint": "/openai/v1/chat/completions",
+    "result": "ok",
+    "http_status": 200,
+    "latency_ms": 912.4,
+    "ttfb_ms": 388.1,
+    "ttft_ms": 412.7,
+    "model": {
+      "requested": "gpt-4o",
+      "provider": "openai",
+      "model": "gpt-4o",
+      "upstream": "gpt-4o-2024-08-06",
+      "stream": false,
+      "finish_reason": "stop"
+    },
+    "tokens": { "input": 1284, "output": 902, "cached_input": 512, "billed": 2186 },
+    "context": {
+      "virtual_key_id": "vk_acme",
+      "client_id": "acme-prod",
+      "budget_id": "b_acme_monthly",
+      "credential": "openai-prod",
+      "routing_mode": "weighted"
+    },
+    "upstream": {
+      "http_status": 200,
+      "attempts": 2,
+      "request_id": "req_8f3a2c",
+      "headers": { "x-request-id": "req_8f3a2c", "x-ratelimit-remaining-tokens": "149200" }
+    },
+    "pipeline": [
+      { "name": "auth", "start_us": 0, "end_us": 410, "duration_us": 410 },
+      { "name": "read_body", "start_us": 410, "end_us": 520, "duration_us": 110 },
+      { "name": "parse", "start_us": 520, "end_us": 790, "duration_us": 270 },
+      { "name": "admission", "start_us": 790, "end_us": 1150, "duration_us": 360 },
+      { "name": "routing", "start_us": 1150, "end_us": 1400, "duration_us": 250 },
+      { "name": "upstream", "start_us": 1400, "end_us": 388100, "duration_us": 386700 },
+      { "name": "first_token", "start_us": 388100, "end_us": 412700, "duration_us": 24600 },
+      { "name": "response", "start_us": 412700, "end_us": 912400, "duration_us": 499700 }
+    ],
+    "payload_state": "ready",
+    "cost": {
+      "total_usd": 0.01159,
+      "lines": [
+        { "item": "input", "quantity": 772, "unit": "token", "unit_cost_usd": 0.0000025, "cost_usd": 0.00193 },
+        { "item": "output", "quantity": 902, "unit": "token", "unit_cost_usd": 0.00001, "cost_usd": 0.00902 },
+        { "item": "input_cache_read", "quantity": 512, "unit": "token", "unit_cost_usd": 0.00000125, "cost_usd": 0.00064 }
+      ]
+    }
+  }
+  ```
+
+  A failed request also carries `"error": { "code", "category", "message" }`.
+}

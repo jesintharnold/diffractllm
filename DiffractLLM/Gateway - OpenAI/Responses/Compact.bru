@@ -1,0 +1,37 @@
+meta {
+  name: Compact
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{URL}}/openai/v1/responses/compact
+  body: json
+  auth: inherit
+}
+
+headers {
+  Authorization: {{DIFFRACTLLM-TOKEN}}
+  Content-Type: application/json
+  x-diffract-credential-id: {{CREDENTIAL_ID}}
+}
+
+body:json {
+  {
+    "model": "openai/gpt-4o",
+    "previous_response_id": "{{RESPONSE_ID}}"
+  }
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
+
+docs {
+  Compacts a conversation into a shorter set of items. The client sends them in its next request.
+  
+  - Billed on tokens (OpenAI runs the model).
+  - No tool calls are recorded: the compacted output is history.
+  - The pin header is required here, because the body has `previous_response_id`.
+}

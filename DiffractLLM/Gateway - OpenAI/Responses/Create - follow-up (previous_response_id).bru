@@ -1,0 +1,38 @@
+meta {
+  name: Create - follow-up (previous_response_id)
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{URL}}/openai/v1/responses
+  body: json
+  auth: inherit
+}
+
+headers {
+  Authorization: {{DIFFRACTLLM-TOKEN}}
+  Content-Type: application/json
+  x-diffract-credential-id: {{CREDENTIAL_ID}}
+}
+
+body:json {
+  {
+    "model": "openai/gpt-4o",
+    "previous_response_id": "{{RESPONSE_ID}}",
+    "input": "Now make it shorter."
+  }
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
+
+docs {
+  Continues a stored response (run Create first). OpenAI reads the earlier turns from its store,
+  so this request must use the credential that created `RESPONSE_ID`.
+  
+  The pin header is required: `previous_response_id` is stored state. The same rule applies to
+  `conversation`, and to `reasoning` or `compaction` input items with `encrypted_content`.
+}

@@ -1,0 +1,23 @@
+meta {
+  name: Admin - stats
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{URL}}/v1/admin/stats
+  body: none
+  auth: inherit
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
+
+docs {
+  Background job health: `governance`, `catalog` and `metrics` (`events_flush`).
+
+  For `events_flush`, `detail` shows `written` (last batch), `dropped` (buffer full) and
+  `lost` (batches dropped after 3 failed writes). Both should stay 0.
+}

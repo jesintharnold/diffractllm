@@ -1,0 +1,24 @@
+meta {
+  name: Models - list
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{URL}}/openai/v1/models
+  body: none
+  auth: inherit
+}
+
+headers {
+  Authorization: {{DIFFRACTLLM-TOKEN}}
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
+
+docs {
+  F-001. Lists the models the key allows and the gateway serves (chat today), from the catalog snapshot. No upstream call. Add ?provider=openai to narrow. Unknown provider returns 400.
+}

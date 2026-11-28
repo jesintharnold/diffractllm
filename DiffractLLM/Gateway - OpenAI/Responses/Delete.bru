@@ -1,0 +1,34 @@
+meta {
+  name: Delete
+  type: http
+  seq: 12
+}
+
+delete {
+  url: {{URL}}/openai/v1/responses/{{RESPONSE_ID}}
+  body: none
+  auth: inherit
+}
+
+headers {
+  Authorization: {{DIFFRACTLLM-TOKEN}}
+  x-diffract-credential-id: {{CREDENTIAL_ID}}
+}
+
+tests {
+  test("200 deleted", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.deleted).to.equal(true);
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
+
+docs {
+  Deletes a stored response. Run it last: after it, Retrieve returns 404 from OpenAI.
+  
+  The pin header is always required. Not billed.
+}

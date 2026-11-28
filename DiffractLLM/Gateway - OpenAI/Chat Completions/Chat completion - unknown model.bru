@@ -1,0 +1,41 @@
+meta {
+  name: Chat completion - unknown model
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{URL}}/openai/v1/chat/completions
+  body: json
+  auth: inherit
+}
+
+headers {
+  Authorization: {{DIFFRACTLLM-TOKEN}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "model": "azure/no-such-model",
+    "messages": [
+      { "role": "user", "content": "Say hello in five words." }
+    ]
+  }
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
+
+docs {
+  Fails on purpose: a valid key asking for a model it cannot use.
+  
+  - 403 when the key restricts its models (the model is not on its list).
+  - 400 when the key allows any model but the catalog does not know this one.
+  
+  Either way metrics shows `result: rejected` with the key and client filled in, and the
+  pipeline ends after `parse` (admission failed). With `payload_mode: errors_only` both
+  bodies are kept: the request you sent and the error returned.
+}

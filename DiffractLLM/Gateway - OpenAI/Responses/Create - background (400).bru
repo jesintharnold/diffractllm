@@ -1,0 +1,41 @@
+meta {
+  name: Create - background (400)
+  type: http
+  seq: 13
+}
+
+post {
+  url: {{URL}}/openai/v1/responses
+  body: json
+  auth: inherit
+}
+
+headers {
+  Authorization: {{DIFFRACTLLM-TOKEN}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "model": "openai/gpt-4o",
+    "input": "hi",
+    "background": true
+  }
+}
+
+tests {
+  test("400 on background", function () {
+    expect(res.status).to.equal(400);
+    expect(res.body.error.param).to.equal("background");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
+
+docs {
+  Background responses are not supported yet: 400 on `background`. Cancel
+  (`POST /v1/responses/{id}/cancel`) will come with them.
+}

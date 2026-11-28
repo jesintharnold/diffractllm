@@ -1,0 +1,36 @@
+meta {
+  name: Request payload
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{URL}}/v1/admin/metrics/requests/:id/payload
+  body: none
+  auth: inherit
+}
+
+params:path {
+  id: {{eventId}}
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
+
+docs {
+  The client request and response bodies as raw JSON; a body not kept is omitted. 404 when
+  nothing was stored: check `payload_state` on "Request detail".
+  
+  What is kept follows `metrics_engine.payload_mode`: `none`, `errors_only` (default), `full`.
+  Each body is capped at `payload_max_kb` (64); a clipped or malformed body comes back as a
+  JSON string. Streamed responses have no body yet.
+  
+  ```json
+  {
+    "client_request": { "model": "gpt-4o", "messages": [{ "role": "user", "content": "say hi" }] },
+    "client_response": { "id": "chatcmpl-1", "choices": [{ "message": { "role": "assistant", "content": "Hi!" } }] }
+  }
+  ```
+}
