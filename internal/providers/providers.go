@@ -2,6 +2,7 @@ package providers
 
 import (
 	"diffractllm/internal/core"
+	openaiprovider "diffractllm/internal/providers/openai"
 	"fmt"
 	"sort"
 )
@@ -10,6 +11,30 @@ type Provider interface {
 	ProviderName() core.Provider
 	ChatCompletion(rctx *core.DiffractLLMContext, req *core.DiffractLLMChatCompletionRequest, cred *core.Credential) (*core.DiffractLLMChatCompletionResponse, *core.DiffractLLMError)
 	ChatCompletionStream(rctx *core.DiffractLLMContext, req *core.DiffractLLMChatCompletionRequest, cred *core.Credential) (<-chan *core.DiffractLLMChatCompletionStreamResponse, *core.DiffractLLMError)
+}
+
+// ResponsesProvider serves the Responses calls that run a model. A provider without it gets a 400 (D7).
+type ResponsesProvider interface {
+	Responses(rctx *core.DiffractLLMContext, req *core.DiffractLLMResponsesRequest, cred *core.Credential) (*core.DiffractLLMResponsesResponse, *core.DiffractLLMError)
+	ResponsesStream(rctx *core.DiffractLLMContext, req *core.DiffractLLMResponsesRequest, cred *core.Credential) (<-chan *core.DiffractLLMResponsesStreamResponse, *core.DiffractLLMError)
+	ResponsesInputTokens(rctx *core.DiffractLLMContext, req *core.DiffractLLMResponsesModelRequest, cred *core.Credential) (*core.DiffractLLMResponsesPassthrough, *core.DiffractLLMError)
+	ResponsesCompact(rctx *core.DiffractLLMContext, req *core.DiffractLLMResponsesModelRequest, cred *core.Credential) (*core.DiffractLLMResponsesCompactResponse, *core.DiffractLLMError)
+}
+
+// ResponsesLifecycleProvider serves calls on a stored response; only a provider that stores responses has it.
+type ResponsesLifecycleProvider interface {
+	ResponsesRetrieve(rctx *core.DiffractLLMContext, req *core.DiffractLLMResponsesObjectRequest, cred *core.Credential) (*core.DiffractLLMResponsesPassthrough, *core.DiffractLLMError)
+	ResponsesDelete(rctx *core.DiffractLLMContext, req *core.DiffractLLMResponsesObjectRequest, cred *core.Credential) (*core.DiffractLLMResponsesPassthrough, *core.DiffractLLMError)
+	ResponsesInputItems(rctx *core.DiffractLLMContext, req *core.DiffractLLMResponsesObjectRequest, cred *core.Credential) (*core.DiffractLLMResponsesPassthrough, *core.DiffractLLMError)
+}
+
+var (
+	_ ResponsesProvider          = (*openaiprovider.OpenAIProvider)(nil)
+	_ ResponsesLifecycleProvider = (*openaiprovider.OpenAIProvider)(nil)
+)
+
+func NewUnsupportedEndpoint(kind core.RequestKind, provider core.Provider) *core.DiffractLLMError {
+	return core.NewInvalidParameter("model", fmt.Sprintf("%s is not supported for provider %s", kind, provider))
 }
 
 type ProviderInstance struct {

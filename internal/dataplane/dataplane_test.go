@@ -334,6 +334,79 @@ func TestResolveNoCandidatesNamesTheModel(t *testing.T) {
 	assert.Equal(t, gpt4o, derr.Backend, "the weighted path has no provider yet, so it reports the model")
 }
 
+// ---------- Resolve: pinned credential ----------
+
+// The pin wins over round robin and over the provider weights, in both modes, and a pin that does not fit is a
+// client error, never a fallback.
+func TestResolvePinned(t *testing.T) {
+	f := source(cred("a", core.ProviderOpenAI), cred("b", core.ProviderOpenAI), cred("az", core.ProviderAzure))
+	weighted := vkey(core.LBRoundRobin, pconfig(core.ProviderOpenAI, 1), pconfig(core.ProviderAzure, 0))
+	se := engine(t, f)
+
+	for range 3 {
+		for _, key := range []core.CatalogKey{chatKey("", gpt4o), chatKey(core.ProviderOpenAI, gpt4o)} {
+			rc := pinned(key, weighted, "b", core.ResponsesRequest)
+			got, derr := se.Resolve(rc)
+			require.Nil(t, derr)
+			assert.Equal(t, "b", got.ID)
+			assert.Equal(t, core.ProviderOpenAI, rc.Modelkey.Provider)
+		}
+	}
+
+	rc := pinned(chatKey("", gpt4o), weighted, "az", core.ResponsesRequest)
+	got, derr := se.Resolve(rc)
+	require.Nil(t, derr)
+	assert.Equal(t, "az", got.ID, "a zero-weight provider is chosen when its credential is pinned")
+	assert.Equal(t, core.ProviderAzure, rc.Modelkey.Provider)
+
+	openaiOnly := vkey(core.LBRoundRobin, pconfig(core.ProviderOpenAI, 1))
+	for name, tc := range map[string]struct {
+		rc   *core.DiffractLLMContext
+		code int
+	}{
+		"unknown id":              {pinned(chatKey("", gpt4o), openaiOnly, "nope", core.ResponsesRequest), http.StatusBadRequest},
+		"provider not on key":     {pinned(chatKey("", gpt4o), openaiOnly, "az", core.ResponsesRequest), http.StatusBadRequest},
+		"explicit other provider": {pinned(chatKey(core.ProviderOpenAI, gpt4o), weighted, "az", core.ResponsesRequest), http.StatusBadRequest},
+	} {
+		_, derr := se.Resolve(tc.rc)
+		require.NotNil(t, derr, name)
+		assert.Equal(t, tc.code, derr.StatusCode, name)
+		assert.Equal(t, core.HeaderCredentialID, *derr.Parameter, name)
+		assert.Nil(t, tc.rc.SelectedCredential, name)
+	}
+}
+
+// A call on a stored response has no model; it resolves only by its pin, through the same pick.
+func TestResolvePinnedWithoutAModel(t *testing.T) {
+	f := source(cred("a", core.ProviderOpenAI), cred("b", core.ProviderOpenAI))
+	vk := vkey(core.LBRoundRobin, pconfig(core.ProviderOpenAI, 1))
+	se := engine(t, f)
+
+	rc := pinned(core.CatalogKey{}, vk, "b", core.ResponsesRetrieveRequest)
+	got, derr := se.Resolve(rc)
+	require.Nil(t, derr)
+	assert.Equal(t, "b", got.ID)
+	assert.Equal(t, core.ProviderOpenAI, rc.Modelkey.Provider)
+
+	for name, id := range map[string]string{"no pin": "", "unknown": "nope"} {
+		_, derr := se.Resolve(pinned(core.CatalogKey{}, vk, id, core.ResponsesDeleteRequest))
+		require.NotNil(t, derr, name)
+		assert.Equal(t, http.StatusBadRequest, derr.StatusCode, name)
+		assert.Equal(t, core.HeaderCredentialID, *derr.Parameter, name)
+	}
+
+	_, derr = se.Resolve(pinned(core.CatalogKey{}, vk, "a", core.ResponsesRequest))
+	require.NotNil(t, derr, "a create still needs a model")
+	assert.Equal(t, "model", *derr.Parameter)
+}
+
+func pinned(key core.CatalogKey, vk *core.VirtualKey, credentialID string, kind core.RequestKind) *core.DiffractLLMContext {
+	rc := rctxFor(key, vk)
+	rc.RequestKind = kind
+	rc.RequestedCredentialID = credentialID
+	return rc
+}
+
 // ---------- selector fallback ----------
 
 // Only round robin is implemented. An unimplemented kind must fall back rather

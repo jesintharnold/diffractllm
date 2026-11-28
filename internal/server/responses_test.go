@@ -1,0 +1,582 @@
+package server
+
+import (
+	"bytes"
+	"io"
+	"net/http"
+	"net/http/httptest"
+
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/bytedance/sonic"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+
+	config "diffractllm/configs"
+	"diffractllm/internal/core"
+	"diffractllm/internal/dataplane"
+	"diffractllm/internal/dbstore"
+	"diffractllm/internal/governance"
+	"diffractllm/internal/modelcatalog"
+	"diffractllm/internal/providerplane"
+	"diffractllm/internal/providers"
+	azureprovider "diffractllm/internal/providers/azure"
+	openaiprovider "diffractllm/internal/providers/openai"
+)
+
+// The store is a process-wide singleton and other tests count its catalog rows, so gpt-4o is testFeed's row as
+// it is, and the rows this test adds are deleted at the end (responsesRows). gpt-4.1 has only a chat row, so a
+// Responses call uses the chat price (D8); o3-pro has a chat and a responses row (the /models dedupe);
+// container and gpt-image-2 price the built-in tools (D12).
+const responsesFeed = `{
+  "gpt-4o": {
+    "mode": "chat", "provider": "openai",
+    "max_tokens": 128000,
+    "input_cost_per_token": 0.0000025, "output_cost_per_token": 0.00001
+  },
+  "gpt-4.1": {
+    "mode": "chat", "provider": "openai",
+    "input_cost_per_token": 0.0000025, "output_cost_per_token": 0.00001,
+    "search_context_cost_per_query": {"search_context_size_low": 0.03, "search_context_size_medium": 0.035, "search_context_size_high": 0.05}
+  },
+  "o3-pro": {"mode": "chat", "provider": "openai", "input_cost_per_token": 0.00002, "output_cost_per_token": 0.00008},
+  "openai/o3-pro": {"mode": "responses", "provider": "openai", "input_cost_per_token": 0.00002, "output_cost_per_token": 0.00008},
+  "openai/container": {"mode": "chat", "provider": "openai", "code_interpreter_cost_per_session": 0.03},
+  "gpt-image-2": {"mode": "image_generation", "provider": "openai", "input_cost_per_token": 0.000005, "output_cost_per_token": 0.00004}
+}`
+
+var responsesRows = []string{"gpt-4.1", "o3-pro", "container", "gpt-image-2"}
+
+const upstreamResponse = `{"id":"resp_1","object":"response","model":"gpt-4o","status":"completed","output":[` +
+	`{"type":"web_search_call","id":"ws_1","status":"completed","action":{"type":"search","query":"paris"}},` +
+	`{"type":"web_search_call","id":"ws_2","status":"completed"},` +
+	`{"type":"code_interpreter_call","id":"ci_1","status":"completed","container_id":"cntr_1","code":"print(1)"},` +
+	`{"type":"code_interpreter_call","id":"ci_2","status":"completed","container_id":"cntr_1"},` +
+	`{"type":"image_generation_call","id":"ig_1","status":"completed","result":"QUJD"},` +
+	`{"type":"function_call","id":"fc_1","status":"completed","call_id":"call_1","name":"get_weather","arguments":"{\"city\":\"Paris\"}"},` +
+	`{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"output_text","text":"Paris."}]}],` +
+	`"usage":{"input_tokens":100,"input_tokens_details":{"cached_tokens":0},"output_tokens":50,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":150},` +
+	`"tool_usage":{"image_gen":{"input_tokens":10,"output_tokens":20,"total_tokens":30}}}`
+
+const upstreamStream = "event: response.created\n" +
+	`data: {"type":"response.created","sequence_number":0,"response":{"id":"resp_s","status":"in_progress"}}` + "\n\n" +
+	"event: response.output_item.added\n" +
+	`data: {"type":"response.output_item.added","sequence_number":1,"item":{"id":"fc_1","type":"function_call","status":"in_progress","call_id":"call_1","name":"get_weather"}}` + "\n\n" +
+	"event: response.function_call_arguments.delta\n" +
+	`data: {"type":"response.function_call_arguments.delta","sequence_number":2,"item_id":"fc_1","delta":"{}"}` + "\n\n" +
+	"event: response.output_item.done\n" +
+	`data: {"type":"response.output_item.done","sequence_number":3,"item":{"id":"fc_1","type":"function_call","status":"completed","call_id":"call_1","name":"get_weather","arguments":"{}"}}` + "\n\n" +
+	"event: response.completed\n" +
+	`data: {"type":"response.completed","sequence_number":4,"response":{"id":"resp_s","status":"completed","usage":{"input_tokens":10,"output_tokens":5,"total_tokens":15}}}` + "\n\n"
+
+const upstreamRetrieve = `{"id":"resp_1","object":"response","status":"completed","usage":{"input_tokens":999,"output_tokens":999,"total_tokens":1998}}`
+
+const upstreamChat = `{"id":"chatcmpl-1","object":"chat.completion","created":1,"model":"gpt-4o","choices":[{"index":0,` +
+	`"message":{"role":"assistant","content":null,"tool_calls":[{"id":"call_9","type":"function","function":{"name":"get_weather","arguments":"{}"}}]},` +
+	`"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":5,"completion_tokens":3,"total_tokens":8}}`
+
+// fakeOpenAI records the last call and answers each Responses route like OpenAI.
+type fakeOpenAI struct {
+	mu                        sync.Mutex
+	method, path, query, auth string
+	body                      []byte
+	stream                    string
+}
+
+func (f *fakeOpenAI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	f.mu.Lock()
+	f.method, f.path, f.query, f.auth, f.body = r.Method, r.URL.Path, r.URL.RawQuery, r.Header.Get("Authorization"), body
+	stream := f.stream
+	f.mu.Unlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	switch {
+	case r.URL.Path == "/v1/responses" && bytes.Contains(body, []byte(`"stream":true`)):
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, stream)
+	case r.URL.Path == "/v1/responses":
+		_, _ = io.WriteString(w, upstreamResponse)
+	case r.URL.Path == "/v1/responses/input_tokens":
+		_, _ = io.WriteString(w, `{"object":"response.input_tokens","input_tokens":7}`)
+	case r.URL.Path == "/v1/responses/compact":
+		_, _ = io.WriteString(w, `{"id":"cmp_1","object":"response.compaction","output":[{"type":"function_call","id":"fc_9","call_id":"c9","name":"x"}],"usage":{"input_tokens":40,"output_tokens":10,"total_tokens":50}}`)
+	case strings.HasSuffix(r.URL.Path, "/input_items"):
+		_, _ = io.WriteString(w, `{"object":"list","data":[],"first_id":null,"last_id":null,"has_more":false}`)
+	case r.Method == http.MethodDelete:
+		_, _ = io.WriteString(w, `{"id":"resp_1","object":"response","deleted":true}`)
+	case strings.HasPrefix(r.URL.Path, "/v1/responses/"):
+		_, _ = io.WriteString(w, upstreamRetrieve)
+	case r.URL.Path == "/v1/chat/completions":
+		_, _ = io.WriteString(w, upstreamChat)
+	default:
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+func (f *fakeOpenAI) last() (method, path, query, auth string, body []byte) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.method, f.path, f.query, f.auth, f.body
+}
+
+func (f *fakeOpenAI) setStream(s string) {
+	f.mu.Lock()
+	f.stream = s
+	f.mu.Unlock()
+}
+
+type captured struct {
+	kind       core.RequestKind
+	status     int
+	cost       float64
+	usage      *core.Usage
+	pricing    *core.Pricing
+	tools      []core.ToolInvocation
+	errCode    core.ErrorCode
+	credential string
+}
+
+// captureHook copies what billing and metrics read, after the response is sent.
+type captureHook struct{ ch chan captured }
+
+func (h *captureHook) Name() string { return "capture" }
+
+func (h *captureHook) Execute(rctx *core.DiffractLLMContext) *core.DiffractLLMError {
+	if h.ch == nil { // a benchmark: capture nothing, so its numbers are the gateway's alone
+		return nil
+	}
+	c := captured{kind: rctx.RequestKind, status: rctx.ResponseStatus, cost: rctx.Cost, tools: slices.Clone(rctx.ToolInvocations)}
+	if rctx.Usage != nil {
+		u := *rctx.Usage
+		c.usage = &u
+	}
+	if rctx.Pricing != nil {
+		p := *rctx.Pricing
+		c.pricing = &p
+	}
+	if rctx.Error != nil {
+		c.errCode = rctx.Error.Code
+	}
+	if rctx.SelectedCredential != nil {
+		c.credential = rctx.SelectedCredential.ID
+	}
+	h.ch <- c
+	return nil
+}
+
+func (h *captureHook) next(t *testing.T) captured {
+	t.Helper()
+	select {
+	case c := <-h.ch:
+		return c
+	case <-time.After(5 * time.Second):
+		t.Fatal("no request reached the post-call hooks")
+		return captured{}
+	}
+}
+
+type responsesGateway struct {
+	srv      *httptest.Server
+	handler  http.Handler
+	up       *fakeOpenAI
+	hook     *captureHook
+	gov      *governance.Governance
+	catalog  *modelcatalog.ModelCatalog
+	key      string
+	azureKey string
+}
+
+// newResponsesGateway is the full router, the real hooks (model access, budget, usage), selection and the OpenAI
+// provider, over a fake OpenAI with two credentials (cred-a, cred-b) and one Azure credential.
+func newResponsesGateway(t testing.TB) *responsesGateway {
+	t.Helper()
+	up := &fakeOpenAI{stream: upstreamStream}
+	upstream := httptest.NewServer(up)
+	t.Cleanup(upstream.Close)
+
+	store := testStore(t)
+	catalog := loadedCatalogFeed(t, responsesFeed)
+	// A catalog left by an earlier test skips the boot sync, so sync once by hand.
+	require.NoError(t, catalog.SyncNow())
+	require.Eventually(t, func() bool { return catalog.HasModel(core.ProviderOpenAI, "gpt-4.1") }, 5*time.Second, 20*time.Millisecond)
+	t.Cleanup(func() {
+		require.NoError(t, store.DB.Where("model_name IN ?", responsesRows).Delete(&dbstore.StoreModelPricing{}).Error)
+		require.NoError(t, store.DB.Where("model_name IN ?", responsesRows).Delete(&dbstore.StoreModelMetadata{}).Error)
+	})
+	g, err := governance.NewGovernance(store, governance.DefaultSettings())
+	require.NoError(t, err)
+
+	key, _, _, err := core.GenerateVirtualKey()
+	require.NoError(t, err)
+	azureKey, _, _, err := core.GenerateVirtualKey()
+	require.NoError(t, err)
+	openaiConfigs, err := core.CompileProviderConfigs(core.VKDirect, []core.ProviderConfig{{Provider: core.ProviderOpenAI, AllowedModels: []string{"*"}}})
+	require.NoError(t, err)
+	azureConfigs, err := core.CompileProviderConfigs(core.VKDirect, []core.ProviderConfig{{Provider: core.ProviderAzure, AllowedModels: []string{"*"}}})
+	require.NoError(t, err)
+	g.BudgetCache.LoadBudgets([]*core.Budget{{ID: "b-resp", Name: "responses", BudgetLimit: core.ToNanoUSD(100)}})
+	g.KeyCache.LoadVirtualKeys([]*core.VirtualKey{
+		{ID: "vk-resp", Key: key, IsActive: true, ClientID: "acme", BudgetID: "b-resp", ProviderConfigs: openaiConfigs},
+		{ID: "vk-azure", Key: azureKey, IsActive: true, ClientID: "acme", BudgetID: "b-resp", ProviderConfigs: azureConfigs},
+	})
+
+	cred := func(id string, provider core.Provider) *core.Credential {
+		return &core.Credential{ID: id, Provider: provider, Name: id, APIKey: "sk-" + id, Enabled: true, Endpoint: upstream.URL, AllowedModels: []string{"*"}}
+	}
+	plane := providerplane.NewProviderPlane([]*core.Credential{cred("cred-a", core.ProviderOpenAI), cred("cred-b", core.ProviderOpenAI), cred("cred-az", core.ProviderAzure)})
+
+	network := core.NetworkConfig{AllowPrivateNetwork: true} // the fake upstream is on 127.0.0.1
+	transport := dataplane.NewTransport(config.UpstreamConfig{
+		MaxIdleConns: 10, MaxConnsPerHost: 10, MaxIdleConnsPerHost: 10,
+		IdleConnTimeout: time.Second, DialTimeout: 2 * time.Second, KeepAlive: time.Second,
+		TLSHandshakeTimeout: 2 * time.Second, ResponseHeaderTimeout: 2 * time.Second,
+		RequestTimeout: 5 * time.Second, StreamIdleTimeout: 2 * time.Second,
+		MaxResponseBytesKB: 1024, WriteBufferSize: 4096, ReadBufferSize: 4096,
+	}, map[core.Provider]*core.Upstream{
+		core.ProviderOpenAI: {Provider: core.ProviderOpenAI, Network: network},
+		core.ProviderAzure:  {Provider: core.ProviderAzure, Network: network},
+	})
+	registry := providers.NewProviderInstance()
+	registry.Register(openaiprovider.New(transport))
+	registry.Register(azureprovider.New(transport))
+
+	hook := &captureHook{ch: make(chan captured, 32)}
+	engine := core.NewHookEngine(zap.NewNop())
+	governance.RegisterHooks(engine, g, catalog)
+	require.NoError(t, engine.AddPostCallHook(hook))
+
+	ds := &DiffractLLMServer{
+		logger: zap.NewNop(), config: &config.ServerConfig{MaxBodySize: 1024},
+		governance: g, CtxPool: core.NewDiffractLLMContextPool(), HookEngine: engine,
+		ModelCatalog: catalog, CredentialPlane: plane, selectionEngine: dataplane.NewSelectionEngine(plane),
+		ProviderRegistry: registry,
+	}
+	h, err := ds.routeHandlers()
+	require.NoError(t, err)
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	return &responsesGateway{srv: srv, handler: h, up: up, hook: hook, gov: g, catalog: catalog, key: key, azureKey: azureKey}
+}
+
+func (gw *responsesGateway) do(t *testing.T, method, path, key, credential, body string) (int, http.Header, []byte) {
+	t.Helper()
+	var reader io.Reader
+	if body != "" {
+		reader = strings.NewReader(body)
+	}
+	req, err := http.NewRequest(method, gw.srv.URL+path, reader)
+	require.NoError(t, err)
+	req.Header.Set("Authorization", "Bearer "+key)
+	if credential != "" {
+		req.Header.Set(core.HeaderCredentialID, credential)
+	}
+	res, err := gw.srv.Client().Do(req)
+	require.NoError(t, err)
+	defer res.Body.Close()
+	out, err := io.ReadAll(res.Body)
+	require.NoError(t, err)
+	return res.StatusCode, res.Header, out
+}
+
+func costLinesTotal(t *testing.T, p *core.Pricing, u *core.Usage) float64 {
+	t.Helper()
+	// The metrics row stores both as JSON; the request detail reads them back.
+	pj, err := sonic.Marshal(p)
+	require.NoError(t, err)
+	uj, err := sonic.Marshal(u)
+	require.NoError(t, err)
+	var rp core.Pricing
+	var ru core.Usage
+	require.NoError(t, sonic.Unmarshal(pj, &rp))
+	require.NoError(t, sonic.Unmarshal(uj, &ru))
+	var total float64
+	for _, line := range core.CostBreakdown(rp, ru) {
+		total += line.CostUSD
+	}
+	return total
+}
+
+const createBody = `{"model":"openai/gpt-4.1","input":[{"role":"user","content":"weather in paris?"}],"custom_field":{"keep":[1,2]},` +
+	`"tools":[{"type":"web_search"},{"type":"code_interpreter","container":{"type":"auto"}},{"type":"image_generation"},` +
+	`{"type":"function","name":"get_weather","parameters":{"type":"object","properties":{"city":{"type":"string"}}}}]}`
+
+func TestResponses(t *testing.T) {
+	gw := newResponsesGateway(t)
+
+	t.Run("create passes bytes through and bills tokens and built-in tools", func(t *testing.T) {
+		for _, path := range []string{"/openai/v1/responses", "/openai/responses"} {
+			code, _, body := gw.do(t, http.MethodPost, path, gw.key, "", createBody)
+			require.Equal(t, http.StatusOK, code, path)
+			assert.Equal(t, upstreamResponse, string(body), "the client gets OpenAI's bytes")
+
+			method, upPath, _, auth, upBody := gw.up.last()
+			assert.Equal(t, http.MethodPost, method)
+			assert.Equal(t, "/v1/responses", upPath)
+			assert.Equal(t, "Bearer sk-cred-", auth[:len("Bearer sk-cred-")])
+			var sent, want map[string]any
+			require.NoError(t, sonic.Unmarshal(upBody, &sent))
+			require.NoError(t, sonic.Unmarshal([]byte(createBody), &want))
+			want["model"] = "gpt-4.1"
+			assert.Equal(t, want, sent, "only model changes upstream")
+
+			c := gw.hook.next(t)
+			assert.Equal(t, core.ResponsesRequest, c.kind)
+			require.NotNil(t, c.usage)
+			assert.Equal(t, int64(2), c.usage.SearchQueries, "no num_requests: count the web_search_call items")
+			assert.Equal(t, "medium", c.usage.SearchContextSize)
+			assert.Equal(t, int64(1), c.usage.CodeSessions, "two calls in one container are one session")
+			assert.Equal(t, "gpt-image-2", c.usage.ImageGenModel)
+			// tokens 0.00075 + 2 searches 0.07 + 1 session 0.03 + image tool 0.00085
+			assert.InDelta(t, 0.1016, c.cost, 1e-9)
+			assert.InDelta(t, c.cost, costLinesTotal(t, c.pricing, c.usage), 1e-9, "the cost lines add up to the cost (B2)")
+
+			require.Len(t, c.tools, 6)
+			byID := map[string]core.ToolInvocation{}
+			for _, inv := range c.tools {
+				byID[inv.ItemID] = inv
+			}
+			assert.Equal(t, core.ToolInvocation{API: core.ToolAPIResponses, ResponseID: "resp_1", ItemID: "fc_1", Type: "function",
+				Executor: core.ToolExecutorClient, Name: "get_weather", CallID: "call_1", Status: "completed"}, byID["fc_1"])
+			assert.Equal(t, core.ToolExecutorProvider, byID["ws_1"].Executor)
+			assert.Equal(t, "cntr_1", byID["ci_2"].ContainerID)
+			assert.Equal(t, "image_generation", byID["ig_1"].Type)
+		}
+
+		row := gw.catalog.ResolvePrice("vk-resp", core.CatalogKey{Provider: core.ProviderOpenAI, ModelName: "gpt-4.1", ModelType: core.ModelTypeChat}, core.EmptySelectorKey)
+		require.NotNil(t, row)
+		assert.Nil(t, row.CodeInterpreterCostPerSession, "the catalog row is not changed")
+		assert.Nil(t, row.ImageGenTool)
+	})
+
+	t.Run("stream forwards every frame and bills at the terminal event", func(t *testing.T) {
+		code, header, body := gw.do(t, http.MethodPost, "/openai/v1/responses", gw.key, "", `{"model":"openai/gpt-4o","input":"hi","stream":true}`)
+		require.Equal(t, http.StatusOK, code)
+		assert.Equal(t, "text/event-stream", header.Get("Content-Type"))
+		assert.Equal(t, upstreamStream, string(body))
+		assert.NotContains(t, string(body), "[DONE]")
+
+		c := gw.hook.next(t)
+		assert.InDelta(t, 10*0.0000025+5*0.00001, c.cost, 1e-12)
+		require.Len(t, c.tools, 1, "added and done are one call")
+		assert.Equal(t, "completed", c.tools[0].Status)
+		assert.Equal(t, "resp_s", c.tools[0].ResponseID)
+	})
+
+	t.Run("a cut stream sends an error frame and bills nothing", func(t *testing.T) {
+		gw.up.setStream("event: response.created\n" + `data: {"type":"response.created","response":{"id":"resp_c","status":"in_progress"}}` + "\n\n")
+		defer gw.up.setStream(upstreamStream)
+
+		code, _, body := gw.do(t, http.MethodPost, "/openai/v1/responses", gw.key, "", `{"model":"openai/gpt-4o","input":"hi","stream":true}`)
+		require.Equal(t, http.StatusOK, code)
+		assert.Contains(t, string(body), "event: error\ndata: {\"type\":\"error\",\"code\":\"upstream_unavailable\"")
+		c := gw.hook.next(t)
+		assert.Zero(t, c.cost)
+		assert.Equal(t, core.CodeUpstreamUnavailable, c.errCode)
+	})
+
+	t.Run("calls on a stored response need the pin and are not billed", func(t *testing.T) {
+		code, _, body := gw.do(t, http.MethodGet, "/openai/v1/responses/resp_1", gw.key, "", "")
+		assert.Equal(t, http.StatusBadRequest, code)
+		assert.Contains(t, string(body), `"param":"x-diffract-credential-id"`)
+		gw.hook.next(t)
+
+		code, _, body = gw.do(t, http.MethodGet, "/openai/v1/responses/resp_1?include%5B%5D=message.output_text.logprobs", gw.key, "cred-b", "")
+		require.Equal(t, http.StatusOK, code)
+		assert.Equal(t, upstreamRetrieve, string(body))
+		method, path, query, auth, _ := gw.up.last()
+		assert.Equal(t, http.MethodGet, method)
+		assert.Equal(t, "/v1/responses/resp_1", path)
+		assert.Equal(t, "include%5B%5D=message.output_text.logprobs", query)
+		assert.Equal(t, "Bearer sk-cred-b", auth, "the pinned credential serves it")
+		c := gw.hook.next(t)
+		assert.Equal(t, "cred-b", c.credential)
+		assert.Zero(t, c.cost)
+		assert.Nil(t, c.usage, "a stored response is never billed twice")
+		assert.Empty(t, c.tools)
+
+		code, _, body = gw.do(t, http.MethodDelete, "/openai/responses/resp_1", gw.key, "cred-a", "")
+		require.Equal(t, http.StatusOK, code)
+		assert.JSONEq(t, `{"id":"resp_1","object":"response","deleted":true}`, string(body))
+		method, path, _, _, _ = gw.up.last()
+		assert.Equal(t, http.MethodDelete, method)
+		assert.Equal(t, "/v1/responses/resp_1", path)
+		gw.hook.next(t)
+
+		code, _, _ = gw.do(t, http.MethodGet, "/openai/v1/responses/resp_1/input_items?limit=2", gw.key, "cred-a", "")
+		require.Equal(t, http.StatusOK, code)
+		_, path, query, _, _ = gw.up.last()
+		assert.Equal(t, "/v1/responses/resp_1/input_items", path)
+		assert.Equal(t, "limit=2", query)
+		gw.hook.next(t)
+	})
+
+	t.Run("stored state on create needs the pin", func(t *testing.T) {
+		for name, body := range map[string]string{
+			"previous_response_id": `{"model":"openai/gpt-4o","previous_response_id":"resp_1","input":"and tomorrow?"}`,
+			"conversation":         `{"model":"openai/gpt-4o","conversation":"conv_1","input":"hi"}`,
+			"encrypted reasoning":  `{"model":"openai/gpt-4o","input":[{"type":"reasoning","id":"rs_1","encrypted_content":"gAAA"}]}`,
+		} {
+			code, _, out := gw.do(t, http.MethodPost, "/openai/v1/responses", gw.key, "", body)
+			assert.Equal(t, http.StatusBadRequest, code, name)
+			assert.Contains(t, string(out), `"param":"x-diffract-credential-id"`, name)
+			gw.hook.next(t)
+		}
+
+		code, _, _ := gw.do(t, http.MethodPost, "/openai/v1/responses", gw.key, "", `{"model":"openai/gpt-4o","input":"say \"encrypted_content\""}`)
+		assert.Equal(t, http.StatusOK, code, "the key text inside a string is not stored state")
+		gw.hook.next(t)
+
+		code, _, _ = gw.do(t, http.MethodPost, "/openai/v1/responses", gw.key, "cred-b", `{"model":"openai/gpt-4o","previous_response_id":"resp_1","input":"and tomorrow?"}`)
+		require.Equal(t, http.StatusOK, code)
+		_, _, _, auth, _ := gw.up.last()
+		assert.Equal(t, "Bearer sk-cred-b", auth)
+		assert.Equal(t, "cred-b", gw.hook.next(t).credential)
+	})
+
+	t.Run("rejections", func(t *testing.T) {
+		for name, tc := range map[string]struct {
+			method, path, credential, body, param string
+		}{
+			"unknown pin":          {http.MethodGet, "/openai/v1/responses/resp_1", "nope", "", "x-diffract-credential-id"},
+			"unknown pin on model": {http.MethodPost, "/openai/v1/responses", "nope", `{"model":"openai/gpt-4o","input":"hi"}`, "x-diffract-credential-id"},
+			"stream resume":        {http.MethodGet, "/openai/v1/responses/resp_1?stream=true", "cred-a", "", "stream"},
+			"background":           {http.MethodPost, "/openai/v1/responses", "", `{"model":"openai/gpt-4o","input":"hi","background":true}`, "background"},
+		} {
+			code, _, out := gw.do(t, tc.method, tc.path, gw.key, tc.credential, tc.body)
+			assert.Equal(t, http.StatusBadRequest, code, name)
+			assert.Contains(t, string(out), `"param":"`+tc.param+`"`, name)
+			gw.hook.next(t)
+		}
+
+		// Azure has no Responses methods yet (D7). A stored-response route needs no catalog row for it.
+		code, _, out := gw.do(t, http.MethodGet, "/openai/v1/responses/resp_1", gw.azureKey, "cred-az", "")
+		assert.Equal(t, http.StatusBadRequest, code)
+		assert.Contains(t, string(out), "responses_retrieve is not supported for provider azure")
+		assert.Contains(t, string(out), `"param":"model"`)
+		gw.hook.next(t)
+	})
+
+	t.Run("input_tokens is free and compact is billed without tool calls", func(t *testing.T) {
+		code, _, body := gw.do(t, http.MethodPost, "/openai/v1/responses/input_tokens", gw.key, "", `{"model":"openai/gpt-4o","input":"hi"}`)
+		require.Equal(t, http.StatusOK, code)
+		assert.JSONEq(t, `{"object":"response.input_tokens","input_tokens":7}`, string(body))
+		_, path, _, _, upBody := gw.up.last()
+		assert.Equal(t, "/v1/responses/input_tokens", path)
+		assert.Contains(t, string(upBody), `"model":"gpt-4o"`)
+		assert.Zero(t, gw.hook.next(t).cost)
+
+		code, _, _ = gw.do(t, http.MethodPost, "/openai/v1/responses/compact", gw.key, "", `{"model":"openai/gpt-4o","input":"hi"}`)
+		require.Equal(t, http.StatusOK, code)
+		c := gw.hook.next(t)
+		assert.InDelta(t, 40*0.0000025+10*0.00001, c.cost, 1e-12)
+		assert.Empty(t, c.tools, "compacted output is history")
+	})
+
+	t.Run("a key over budget can still read and count, but not create", func(t *testing.T) {
+		budget, ok := gw.gov.BudgetCache.LookupBudget("b-resp")
+		require.True(t, ok)
+		budget.RecordUsage(core.ToNanoUSD(1000))
+		defer budget.WindowCost.Store(0)
+
+		code, _, out := gw.do(t, http.MethodPost, "/openai/v1/responses", gw.key, "", `{"model":"openai/gpt-4o","input":"hi"}`)
+		assert.Equal(t, http.StatusBadRequest, code)
+		assert.Contains(t, string(out), "budget_exceeded")
+		gw.hook.next(t)
+
+		code, _, _ = gw.do(t, http.MethodGet, "/openai/v1/responses/resp_1", gw.key, "cred-a", "")
+		assert.Equal(t, http.StatusOK, code)
+		gw.hook.next(t)
+		code, _, _ = gw.do(t, http.MethodPost, "/openai/v1/responses/input_tokens", gw.key, "", `{"model":"openai/gpt-4o","input":"hi"}`)
+		assert.Equal(t, http.StatusOK, code)
+		gw.hook.next(t)
+	})
+
+	t.Run("models lists a model with a chat and a responses row once", func(t *testing.T) {
+		code, _, body := gw.do(t, http.MethodGet, "/openai/v1/models", gw.key, "", "")
+		require.Equal(t, http.StatusOK, code)
+		assert.Equal(t, 1, strings.Count(string(body), `"id":"openai/o3-pro"`))
+		code, _, _ = gw.do(t, http.MethodGet, "/openai/v1/models/openai/gpt-4o", gw.key, "", "")
+		assert.Equal(t, http.StatusOK, code)
+	})
+
+	t.Run("chat records its tool calls", func(t *testing.T) {
+		code, _, _ := gw.do(t, http.MethodPost, "/openai/v1/chat/completions", gw.key, "", `{"model":"openai/gpt-4o","messages":[{"role":"user","content":"weather?"}]}`)
+		require.Equal(t, http.StatusOK, code)
+		c := gw.hook.next(t)
+		assert.Equal(t, []core.ToolInvocation{{API: core.ToolAPIChat, ResponseID: "chatcmpl-1", Type: "function",
+			Executor: core.ToolExecutorClient, Name: "get_weather", CallID: "call_9", Status: "completed"}}, c.tools)
+		assert.Equal(t, int64(0), c.usage.SearchQueries)
+	})
+}
+
+// The per-request work this change adds to a chat call: the pin header read, the ToDiffract error check, the
+// billable check, the tool-pricing check in price(), and the tool-call scan of a reply with no tool calls.
+func BenchmarkChatHotPathAdditions(b *testing.B) {
+	req := httptest.NewRequest(http.MethodPost, "/openai/v1/chat/completions", nil)
+	in, out := 2.5e-6, 10e-6
+	pricing := &core.Pricing{InputCostPerToken: &in, OutputCostPerToken: &out}
+	catalog := &modelcatalog.ModelCatalog{}
+	rctx := core.NewDiffractLLMContextPool().Acquire(b.Context(), req, httptest.NewRecorder())
+	rctx.RequestKind = core.ChatRequest
+	rctx.Usage = &core.Usage{InputTokens: 100, OutputTokens: 50}
+	var dfRequest any = &core.DiffractLLMChatCompletionRequest{}
+	res := &core.DiffractLLMChatCompletionResponse{Choices: []core.ChatResponseChoice{{}}}
+
+	b.ReportAllocs()
+	for b.Loop() {
+		rctx.RequestedCredentialID = strings.TrimSpace(req.Header.Get(headerCredentialKey))
+		_, _ = dfRequest.(*core.DiffractLLMError)
+		_ = rctx.RequestKind.IsBillable()
+		_ = catalog.WithToolPricing(rctx.VirtualKeyID, rctx.Modelkey.Provider, pricing, rctx.Usage)
+		_ = core.ToolInvocationsFromChat(res)
+	}
+}
+
+// One whole request through the router, the real hooks (auth, model access, budget, usage), selection, pricing and
+// the OpenAI provider, against a local fake OpenAI. ns/op includes the local upstream round trip; B/op and
+// allocs/op are the gateway's per-request cost (the metrics engine is not wired here).
+func BenchmarkGatewayRequest(b *testing.B) {
+	gw := newResponsesGateway(b)
+	gw.hook.ch = nil
+
+	// The baseline: the same request straight to the fake upstream, so gateway overhead = a case minus this.
+	b.Run("upstream_only", func(b *testing.B) {
+		upstream := httptest.NewServer(gw.up)
+		defer upstream.Close()
+		client := upstream.Client()
+		b.ReportAllocs()
+		for b.Loop() {
+			res, err := client.Post(upstream.URL+"/v1/chat/completions", "application/json", strings.NewReader(`{"model":"gpt-4o"}`))
+			if err != nil {
+				b.Fatal(err)
+			}
+			_, _ = io.Copy(io.Discard, res.Body)
+			res.Body.Close()
+		}
+	})
+
+	for _, tc := range []struct{ name, path, body string }{
+		{"chat", "/openai/v1/chat/completions", `{"model":"openai/gpt-4o","messages":[{"role":"user","content":"weather in paris?"}]}`},
+		{"responses", "/openai/v1/responses", `{"model":"openai/gpt-4o","input":"weather in paris?"}`},
+		{"responses_stream", "/openai/v1/responses", `{"model":"openai/gpt-4o","input":"weather in paris?","stream":true}`},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				req := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.body))
+				req.Header.Set("Authorization", "Bearer "+gw.key)
+				rec := httptest.NewRecorder()
+				gw.handler.ServeHTTP(rec, req)
+				if rec.Code != http.StatusOK {
+					b.Fatalf("%s: %d %s", tc.name, rec.Code, rec.Body.String())
+				}
+			}
+		})
+	}
+}

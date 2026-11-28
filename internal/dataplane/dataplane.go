@@ -4,6 +4,7 @@ import (
 	"diffractllm/internal/core"
 	"diffractllm/internal/observability/logging"
 	"math/rand/v2"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -56,7 +57,12 @@ func (se *SelectionEngine) Resolve(rctx *core.DiffractLLMContext) (*core.Credent
 	}
 
 	rkey := rctx.Modelkey
-	if rkey.ModelName == "" {
+	if !rctx.RequestKind.RequiresModel() {
+		// A call on a stored response has no model; only the credential that stored it can serve it.
+		if rctx.RequestedCredentialID == "" {
+			return nil, core.NewMissingParameter(core.HeaderCredentialID)
+		}
+	} else if rkey.ModelName == "" {
 		return nil, core.NewMissingParameter("model")
 	}
 
@@ -75,12 +81,12 @@ func (se *SelectionEngine) resolveExplicit(rctx *core.DiffractLLMContext, key co
 
 	creds := se.providerplane.Candidates(key)
 	if len(creds) == 0 {
-		return nil, core.NewNoHealthyBackends(key.SlashKey())
+		return nil, noCredential(rctx, key.SlashKey())
 	}
 
-	chosen := se.kind(vk.LoadBalancer).Pick(key, creds)
+	chosen := se.pick(rctx, vk, key, creds)
 	if chosen == nil {
-		return nil, core.NewNoHealthyBackends(key.SlashKey())
+		return nil, noCredential(rctx, key.SlashKey())
 	}
 	return se.commit(rctx, key, chosen), nil
 }
@@ -98,23 +104,54 @@ func (se *SelectionEngine) resolveWeighted(rctx *core.DiffractLLMContext, key co
 		}
 	}
 	if len(viable) == 0 {
-		return nil, core.NewNoHealthyBackends(key.ModelName)
+		return nil, noCredential(rctx, key.ModelName)
 	}
 
-	provider := se.pickProvider(viable, vk)
+	provider := se.pickProvider(rctx, viable, vk)
 	if provider == "" {
-		return nil, core.NewNoHealthyBackends(key.ModelName)
+		return nil, noCredential(rctx, key.ModelName)
 	}
 
 	key.Provider = provider
-	chosen := se.kind(vk.LoadBalancer).Pick(key, viable[provider])
+	chosen := se.pick(rctx, vk, key, viable[provider])
 	if chosen == nil {
-		return nil, core.NewNoHealthyBackends(key.SlashKey())
+		return nil, noCredential(rctx, key.SlashKey())
 	}
 	return se.commit(rctx, key, chosen), nil
 }
 
-func (se *SelectionEngine) pickProvider(viable map[core.Provider][]*core.Credential, vk *core.VirtualKey) core.Provider {
+// pick returns the credential the client pinned with HeaderCredentialID, else the load balancer's choice. The pin
+// wins over every balancer and never falls back: stored state lives under one credential.
+func (se *SelectionEngine) pick(rctx *core.DiffractLLMContext, vk *core.VirtualKey, key core.CatalogKey, creds []*core.Credential) *core.Credential {
+	if id := rctx.RequestedCredentialID; id != "" {
+		for _, cred := range creds {
+			if cred.ID == id {
+				return cred
+			}
+		}
+		return nil
+	}
+	return se.kind(vk.LoadBalancer).Pick(key, creds)
+}
+
+// noCredential names the pin when the client gave one, so a wrong pin is a client error, not an outage.
+func noCredential(rctx *core.DiffractLLMContext, backend string) *core.DiffractLLMError {
+	if rctx.RequestedCredentialID != "" {
+		return core.NewInvalidParameter(core.HeaderCredentialID, "no usable credential with this id for this key and model")
+	}
+	return core.NewNoHealthyBackends(backend)
+}
+
+func (se *SelectionEngine) pickProvider(rctx *core.DiffractLLMContext, viable map[core.Provider][]*core.Credential, vk *core.VirtualKey) core.Provider {
+	if id := rctx.RequestedCredentialID; id != "" {
+		for provider, creds := range viable {
+			if slices.ContainsFunc(creds, func(cred *core.Credential) bool { return cred.ID == id }) {
+				return provider
+			}
+		}
+		return ""
+	}
+
 	var total float64
 	for _, cfg := range vk.ProviderConfigs {
 		if _, ok := viable[cfg.Provider]; ok {

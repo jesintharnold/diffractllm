@@ -19,6 +19,10 @@ func NewBudgetCheckHook(budgetcache *BudgetCache) *BudgetHook {
 func (b *BudgetHook) Name() string { return "budget" }
 
 func (b *BudgetHook) Execute(rctx *core.DiffractLLMContext) *core.DiffractLLMError {
+	if !rctx.RequestKind.IsBillable() {
+		return nil
+	}
+
 	if rctx.BudgetRef == "" {
 		return core.NewInvalidBudget("budget reference not set on virtual key")
 	}

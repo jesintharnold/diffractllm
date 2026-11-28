@@ -1,6 +1,7 @@
 package metricsengine
 
 import (
+	"slices"
 	"sync"
 	"time"
 
@@ -92,6 +93,7 @@ func (e *Event) fill(rctx *core.DiffractLLMContext) {
 		usage := *rctx.Usage
 		e.LLM.Usage = &usage
 	}
+	e.LLM.ToolCalls = slices.Clone(rctx.ToolInvocations) // the context goes back to its pool
 
 	e.PayloadState = PayloadNone
 }

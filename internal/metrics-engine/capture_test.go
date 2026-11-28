@@ -70,6 +70,44 @@ func TestPipelineAndTTFTReachTheDetail(t *testing.T) {
 	assert.Equal(t, "response", d.Pipeline[4].Name)
 }
 
+// The tool rates travel in the stored pricing, so the detail's cost lines add up to the cost; the tool calls
+// are a copy, taken before the context goes back to its pool.
+func TestResponsesToolCostAndInvocationsReachTheDetail(t *testing.T) {
+	store := newTestStore(t)
+	m := newTestEngine(store, 10)
+
+	in, out, session, imgIn, imgOut, search := 2.5e-6, 10e-6, 0.03, 5e-6, 40e-6, 0.035
+	rc := okContext()
+	rc.RequestKind = core.ResponsesRequest
+	rc.Pricing = &core.Pricing{InputCostPerToken: &in, OutputCostPerToken: &out, CodeInterpreterCostPerSession: &session,
+		SearchContextCostPerQueryMedium: &search, ImageGenTool: &core.Pricing{InputCostPerToken: &imgIn, OutputCostPerToken: &imgOut}}
+	rc.Usage = &core.Usage{InputTokens: 100, OutputTokens: 50, TotalTokens: 150, SearchQueries: 2, SearchContextSize: "medium",
+		CodeSessions: 1, ImageGenModel: "gpt-image-2", ImageGenTool: &core.Usage{InputTokens: 10, OutputTokens: 20, TotalTokens: 30}}
+	rc.Cost = core.CalculateCost(*rc.Pricing, *rc.Usage)
+	rc.ToolInvocations = []core.ToolInvocation{{API: core.ToolAPIResponses, ResponseID: "resp_1", ItemID: "ws_1", Type: "web_search", Executor: core.ToolExecutorProvider}}
+
+	m.AddEvent(rc)
+	rc.ToolInvocations[0].Type = "changed after the request"
+	_, err := m.flush(context.Background())
+	require.NoError(t, err)
+
+	var id, calls string
+	require.NoError(t, store.db.QueryRow(`SELECT id, llm_tool_calls::VARCHAR FROM events`).Scan(&id, &calls))
+	assert.JSONEq(t, `[{"api":"responses","response_id":"resp_1","item_id":"ws_1","type":"web_search","executor":"provider"}]`, calls)
+
+	d, err := store.GetRequestDetailByID(context.Background(), id)
+	require.NoError(t, err)
+	var sum float64
+	items := map[string]bool{}
+	for _, line := range d.Cost.Lines {
+		sum += line.CostUSD
+		items[line.Item] = true
+	}
+	assert.InDelta(t, d.Cost.TotalUSD, sum, 1e-9)
+	assert.InDelta(t, 0.1016, sum, 1e-9)
+	assert.True(t, items["code_interpreter"] && items["search_query"] && items["image_gen_tool_output"], "%v", items)
+}
+
 func payloadEngine(t *testing.T, mode string, maxKB int) (*MetricsEngine, *DuckDBStore) {
 	store := newTestStore(t)
 	return NewMetricsEngine(store, &config.MetricsEngineConfig{

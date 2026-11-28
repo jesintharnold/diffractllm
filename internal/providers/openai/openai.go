@@ -3,14 +3,24 @@ package openaiprovider
 import (
 	"errors"
 	"fmt"
+	"net/http"
+	"net/url"
 	"strings"
 
 	"diffractllm/internal/core"
 	"diffractllm/internal/dataplane"
 )
 
+const responseIDParam = "{response_id}"
+
 var openAIPaths = map[core.RequestKind]string{
-	core.ChatRequest: "/v1/chat/completions",
+	core.ChatRequest:                 "/v1/chat/completions",
+	core.ResponsesRequest:            "/v1/responses",
+	core.ResponsesRetrieveRequest:    "/v1/responses/" + responseIDParam,
+	core.ResponsesDeleteRequest:      "/v1/responses/" + responseIDParam,
+	core.ResponsesInputItemsRequest:  "/v1/responses/" + responseIDParam + "/input_items",
+	core.ResponsesInputTokensRequest: "/v1/responses/input_tokens",
+	core.ResponsesCompactRequest:     "/v1/responses/compact",
 }
 
 func PathFor(kind core.RequestKind) (string, bool) {
@@ -56,6 +66,89 @@ func (op *OpenAIProvider) ChatCompletionStream(rctx *core.DiffractLLMContext, re
 		return nil, derr
 	}
 	return HandleChatCompletionStream(rctx, op.Transport, cfg)
+}
+
+func (op *OpenAIProvider) Responses(rctx *core.DiffractLLMContext, req *core.DiffractLLMResponsesRequest, cred *core.Credential) (*core.DiffractLLMResponsesResponse, *core.DiffractLLMError) {
+	cfg, derr := op.responsesCall(rctx, cred, http.MethodPost, "", "", req.Raw, false)
+	if derr != nil {
+		return nil, derr
+	}
+	return HandleResponses(rctx, op.Transport, cfg)
+}
+
+func (op *OpenAIProvider) ResponsesStream(rctx *core.DiffractLLMContext, req *core.DiffractLLMResponsesRequest, cred *core.Credential) (<-chan *core.DiffractLLMResponsesStreamResponse, *core.DiffractLLMError) {
+	cfg, derr := op.responsesCall(rctx, cred, http.MethodPost, "", "", req.Raw, true)
+	if derr != nil {
+		return nil, derr
+	}
+	return HandleResponsesStream(rctx, op.Transport, cfg)
+}
+
+func (op *OpenAIProvider) ResponsesInputTokens(rctx *core.DiffractLLMContext, req *core.DiffractLLMResponsesModelRequest, cred *core.Credential) (*core.DiffractLLMResponsesPassthrough, *core.DiffractLLMError) {
+	cfg, derr := op.responsesCall(rctx, cred, http.MethodPost, "", "", req.Raw, false)
+	if derr != nil {
+		return nil, derr
+	}
+	return HandleResponsesPassthrough(rctx, op.Transport, cfg)
+}
+
+func (op *OpenAIProvider) ResponsesCompact(rctx *core.DiffractLLMContext, req *core.DiffractLLMResponsesModelRequest, cred *core.Credential) (*core.DiffractLLMResponsesCompactResponse, *core.DiffractLLMError) {
+	cfg, derr := op.responsesCall(rctx, cred, http.MethodPost, "", "", req.Raw, false)
+	if derr != nil {
+		return nil, derr
+	}
+	return HandleResponsesCompact(rctx, op.Transport, cfg)
+}
+
+func (op *OpenAIProvider) ResponsesRetrieve(rctx *core.DiffractLLMContext, req *core.DiffractLLMResponsesObjectRequest, cred *core.Credential) (*core.DiffractLLMResponsesPassthrough, *core.DiffractLLMError) {
+	return op.responsesObject(rctx, cred, http.MethodGet, req.ResponseID, req.RawQuery)
+}
+
+func (op *OpenAIProvider) ResponsesDelete(rctx *core.DiffractLLMContext, req *core.DiffractLLMResponsesObjectRequest, cred *core.Credential) (*core.DiffractLLMResponsesPassthrough, *core.DiffractLLMError) {
+	return op.responsesObject(rctx, cred, http.MethodDelete, req.ResponseID, "")
+}
+
+func (op *OpenAIProvider) ResponsesInputItems(rctx *core.DiffractLLMContext, req *core.DiffractLLMResponsesObjectRequest, cred *core.Credential) (*core.DiffractLLMResponsesPassthrough, *core.DiffractLLMError) {
+	return op.responsesObject(rctx, cred, http.MethodGet, req.ResponseID, req.RawQuery)
+}
+
+func (op *OpenAIProvider) responsesObject(rctx *core.DiffractLLMContext, cred *core.Credential, method, responseID, rawQuery string) (*core.DiffractLLMResponsesPassthrough, *core.DiffractLLMError) {
+	cfg, derr := op.responsesCall(rctx, cred, method, responseID, rawQuery, nil, false)
+	if derr != nil {
+		return nil, derr
+	}
+	return HandleResponsesPassthrough(rctx, op.Transport, cfg)
+}
+
+// responsesCall builds one Responses call: the path of rctx.RequestKind, the response id, the client's query,
+// and the client body with only model replaced (nil for calls with no body).
+func (op *OpenAIProvider) responsesCall(rctx *core.DiffractLLMContext, cred *core.Credential, method, responseID, rawQuery string, raw []byte, stream bool) (*ResponsesCallConfig, *core.DiffractLLMError) {
+	if cred == nil {
+		return nil, core.NewInternalError("openai", "credential is required", nil)
+	}
+	target, err := op.endpoint(cred, rctx.RequestKind)
+	if err != nil {
+		return nil, core.NewInternalError("openai", "building url", err)
+	}
+	if responseID != "" {
+		target = strings.Replace(target, responseIDParam, url.PathEscape(responseID), 1)
+	}
+	if rawQuery != "" {
+		target += "?" + rawQuery
+	}
+	cfg := &ResponsesCallConfig{Provider: core.ProviderOpenAI, Method: method, URL: target, Headers: ProviderHeaders(stream)}
+	if raw != nil {
+		model := cred.CheckModelAlias(rctx.Modelkey.ModelName).ModelID
+		body, derr := BuildResponsesPayload(raw, model)
+		if derr != nil {
+			return nil, derr
+		}
+		cfg.Body, rctx.UpstreamModel = body, model
+	}
+	if err := op.AuthInjection(cred, cfg.Headers); err != nil {
+		return nil, core.NewUpstreamAuth("openai", core.SanitizeBackendURL(target), err.Error())
+	}
+	return cfg, nil
 }
 
 func (op *OpenAIProvider) chatConfig(rctx *core.DiffractLLMContext, req *core.DiffractLLMChatCompletionRequest, cred *core.Credential, stream bool) (*ChatCompletionConfig, *core.DiffractLLMError) {

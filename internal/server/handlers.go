@@ -7,6 +7,7 @@ import (
 	"diffractllm/internal/providers"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -87,6 +88,9 @@ const (
 
 var bodyPool = sync.Pool{New: func() any { return new(bytes.Buffer) }}
 
+// headerCredentialKey is canonical, so Header.Get does not allocate a canonical copy on every request.
+var headerCredentialKey = http.CanonicalHeaderKey(core.HeaderCredentialID)
+
 func putBody(buf *bytes.Buffer) {
 	if buf == nil || buf.Cap() > maxPooledBody {
 		return
@@ -140,6 +144,7 @@ func (ds *DiffractLLMServer) GenericRequestHandler(w http.ResponseWriter, r *htt
 	rctx.RequestID = w.Header().Get("X-Request-ID")
 	rctx.SDKProvider = desc.SDK
 	rctx.RequestKind = desc.RequestKind
+	rctx.RequestedCredentialID = strings.TrimSpace(r.Header.Get(headerCredentialKey))
 	rctx.StartedAt = time.Now()
 
 	// Check virtual key authentication
@@ -158,29 +163,35 @@ func (ds *DiffractLLMServer) GenericRequestHandler(w http.ResponseWriter, r *htt
 		return
 	}
 
-	// Read the complete body
-	buf, err := ds.readBody(rctx)
-	if err != nil {
-		writeErr(rctx, desc, err)
-		return
-	}
-	body = buf
-	rctx.BodyBytes = buf.Bytes()
-	rctx.Mark(core.StageReadBody)
+	var payload any
+	if desc.NewRequest != nil {
+		buf, err := ds.readBody(rctx)
+		if err != nil {
+			writeErr(rctx, desc, err)
+			return
+		}
+		body = buf
+		rctx.BodyBytes = buf.Bytes()
+		rctx.Mark(core.StageReadBody)
 
-	// Now convert the json into struct
-	payloadStruct := desc.NewRequest()
-	if err := sonic.Unmarshal(rctx.BodyBytes, payloadStruct); err != nil {
-		writeErr(rctx, desc, core.NewInvalidRequestBody("parsing request", err))
-		return
+		// Now convert the json into struct
+		payload = desc.NewRequest()
+		if err := sonic.Unmarshal(rctx.BodyBytes, payload); err != nil {
+			writeErr(rctx, desc, core.NewInvalidRequestBody("parsing request", err))
+			return
+		}
 	}
 
 	// Now convert the sdk rquest into the Internal diffract LLM rquest
-	dfRequest := desc.ToDiffract(payloadStruct, rctx)
+	dfRequest := desc.ToDiffract(payload, rctx)
 	rctx.Mark(core.StageParse)
+	if derr, ok := dfRequest.(*core.DiffractLLMError); ok {
+		writeErr(rctx, desc, derr)
+		return
+	}
 
 	// Execute Pre call hooks
-	if err = ds.HookEngine.RunPreCallHooks(rctx); err != nil {
+	if err := ds.HookEngine.RunPreCallHooks(rctx); err != nil {
 		writeErr(rctx, desc, err)
 		return
 	}
@@ -193,18 +204,21 @@ func (ds *DiffractLLMServer) GenericRequestHandler(w http.ResponseWriter, r *htt
 		return
 	}
 
-	pricing := ds.ModelCatalog.ResolvePrice(rctx.VirtualKeyID, rctx.Modelkey, core.EmptySelectorKey)
-	if pricing == nil {
-		// Catalog setting "When a model has no price": reject (default) or serve and bill $0.
-		if ds.ModelCatalog.MissingPrice() != modelcatalog.MissingPriceChargeZero {
-			writeErr(rctx, desc, core.NewUnpricedModel(rctx.Modelkey))
-			return
+	// A kind that runs no billed model needs no price: it is served at $0, priced or not.
+	pricing := &core.Pricing{}
+	if desc.RequestKind.IsBillable() {
+		if pricing = ds.ModelCatalog.ResolvePrice(rctx.VirtualKeyID, rctx.Modelkey, core.EmptySelectorKey); pricing == nil {
+			// Catalog setting "When a model has no price": reject (default) or serve and bill $0.
+			if ds.ModelCatalog.MissingPrice() != modelcatalog.MissingPriceChargeZero {
+				writeErr(rctx, desc, core.NewUnpricedModel(rctx.Modelkey))
+				return
+			}
+			model := rctx.Modelkey.SlashKey()
+			if _, seen := ds.logWarnedUnpriced.LoadOrStore(model, struct{}{}); !seen {
+				ds.logger.Warn("serving an unpriced model at zero cost", zap.String("model", model))
+			}
+			pricing = &core.Pricing{}
 		}
-		model := rctx.Modelkey.SlashKey()
-		if _, seen := ds.logWarnedUnpriced.LoadOrStore(model, struct{}{}); !seen {
-			ds.logger.Warn("serving an unpriced model at zero cost", zap.String("model", model))
-		}
-		pricing = &core.Pricing{}
 	}
 	rctx.Pricing = pricing
 
@@ -229,6 +243,9 @@ func (ds *DiffractLLMServer) GenericRequestHandler(w http.ResponseWriter, r *htt
 	case core.ChatRequest:
 		req := dfRequest.(*core.DiffractLLMChatCompletionRequest)
 		ds.chatCompletion(rctx, desc, provInstance, cred, pricing, req)
+	case core.ResponsesRequest, core.ResponsesRetrieveRequest, core.ResponsesDeleteRequest,
+		core.ResponsesInputItemsRequest, core.ResponsesInputTokensRequest, core.ResponsesCompactRequest:
+		ds.responses(rctx, desc, provInstance, cred, pricing, dfRequest)
 	default:
 		writeErr(rctx, desc, core.NewInternalError("server handler", "unknown request kind", nil))
 		return

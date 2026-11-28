@@ -44,8 +44,10 @@ func (plane *ProviderPlane) Candidates(key core.CatalogKey) []*core.Credential {
 	}
 	bucket := snap.providerCredentials[key.Provider]
 	candidates := make([]*core.Credential, 0, len(bucket))
+	// An empty model is a call on a stored response, which has no model: every valid credential qualifies.
+	// Resolve rejects an empty model for every other kind before it asks.
 	for _, cred := range bucket {
-		if cred.CheckValidity() && cred.CheckModel(key.ModelName) {
+		if cred.CheckValidity() && (key.ModelName == "" || cred.CheckModel(key.ModelName)) {
 			candidates = append(candidates, cred)
 		}
 	}

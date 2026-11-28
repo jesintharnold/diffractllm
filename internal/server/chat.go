@@ -38,6 +38,9 @@ func (ds *DiffractLLMServer) chatCompletion(
 
 		ctx := rctx.Context()
 
+		var invocations core.ChatToolInvocationCollector
+		defer func() { rctx.ToolInvocations = invocations.Invocations() }()
+
 		for chunk := range streamResCh {
 			select {
 			case <-ctx.Done():
@@ -70,6 +73,11 @@ func (ds *DiffractLLMServer) chatCompletion(
 			}
 			if len(chunk.Choices) > 0 && chunk.Choices[0].FinishReason != nil {
 				rctx.StreamFinishReason = *chunk.Choices[0].FinishReason
+			}
+			for i := range chunk.Choices {
+				if deltas := chunk.Choices[i].Delta.ToolCalls; len(deltas) > 0 {
+					invocations.Add(chunk.ID, chunk.Choices[i].Index, deltas)
+				}
 			}
 
 			if rctx.StreamChunks == 0 {
@@ -115,6 +123,7 @@ func (ds *DiffractLLMServer) chatCompletion(
 		}
 
 		rctx.Usage = upstreamRes.Usage
+		rctx.ToolInvocations = core.ToolInvocationsFromChat(upstreamRes)
 		ds.price(rctx, pricing)
 		rctx.ResponseStatus = http.StatusOK
 		writeJSON(rctx, http.StatusOK, desc.FromDiffract(upstreamRes))

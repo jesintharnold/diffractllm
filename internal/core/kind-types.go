@@ -14,10 +14,33 @@ const (
 	ModerationRequest    RequestKind = "moderation"
 	ModelsRequest        RequestKind = "models"
 	ModelRetrieveRequest RequestKind = "model_retrieve"
+
+	ResponsesRetrieveRequest    RequestKind = "responses_retrieve"
+	ResponsesDeleteRequest      RequestKind = "responses_delete"
+	ResponsesInputItemsRequest  RequestKind = "responses_input_items"
+	ResponsesInputTokensRequest RequestKind = "responses_input_tokens"
+	ResponsesCompactRequest     RequestKind = "responses_compact"
 )
 
 func (k RequestKind) IsMetadata() bool {
 	return k == ModelsRequest || k == ModelRetrieveRequest
+}
+
+// RequiresModel is false for calls on a stored response: they route by the pinned credential.
+func (k RequestKind) RequiresModel() bool {
+	switch k {
+	case ResponsesRetrieveRequest, ResponsesDeleteRequest, ResponsesInputItemsRequest:
+		return false
+	}
+	return true
+}
+
+func (k RequestKind) IsBillable() bool {
+	switch k {
+	case ResponsesRetrieveRequest, ResponsesDeleteRequest, ResponsesInputItemsRequest, ResponsesInputTokensRequest:
+		return false
+	}
+	return true
 }
 
 func (k RequestKind) ModelType() ModelType {
@@ -26,7 +49,7 @@ func (k RequestKind) ModelType() ModelType {
 		return ModelTypeChat
 	case CompletionRequest:
 		return ModelTypeCompletion
-	case ResponsesRequest:
+	case ResponsesRequest, ResponsesInputTokensRequest, ResponsesCompactRequest:
 		return ModelTypeResponses
 	case EmbeddingRequest:
 		return ModelTypeEmbedding

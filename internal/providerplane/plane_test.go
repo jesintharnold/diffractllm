@@ -144,9 +144,14 @@ func TestCandidatesFilters(t *testing.T) {
 			key:   core.CatalogKey{Provider: core.ProviderCohere, ModelName: gpt4o},
 		},
 		{
-			name:  "empty model name matches nothing",
-			creds: []*core.Credential{cred("a", core.ProviderOpenAI, allow("*"))},
-			key:   core.CatalogKey{Provider: core.ProviderOpenAI},
+			name: "empty model name (a call on a stored response) matches every valid credential",
+			creds: []*core.Credential{
+				cred("a", core.ProviderOpenAI, allow("gpt-4o-mini")),
+				cred("drop-disabled", core.ProviderOpenAI, disabled),
+				cred("b", core.ProviderOpenAI, block("*")),
+			},
+			key:  core.CatalogKey{Provider: core.ProviderOpenAI},
+			want: []string{"a", "b"},
 		},
 	}
 

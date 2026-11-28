@@ -70,16 +70,16 @@ type Attempt struct {
 }
 
 type LLM struct {
-	RequestedModel string          `json:"requested_model"`
-	Provider       string          `json:"provider"`
-	Model          string          `json:"model"`
-	UpstreamModel  string          `json:"upstream_model,omitempty"` // what the provider was actually asked for
-	Stream         bool            `json:"stream"`
-	Params         json.RawMessage `json:"params,omitempty"`
-	Usage          *core.Usage     `json:"usage,omitempty"`
-	Pricing        *core.Pricing   `json:"pricing,omitempty"`
-	FinishReason   string          `json:"finish_reason,omitempty"`
-	ToolCalls      []string        `json:"tool_calls,omitempty"`
+	RequestedModel string                `json:"requested_model"`
+	Provider       string                `json:"provider"`
+	Model          string                `json:"model"`
+	UpstreamModel  string                `json:"upstream_model,omitempty"` // what the provider was actually asked for
+	Stream         bool                  `json:"stream"`
+	Params         json.RawMessage       `json:"params,omitempty"`
+	Usage          *core.Usage           `json:"usage,omitempty"`
+	Pricing        *core.Pricing         `json:"pricing,omitempty"`
+	FinishReason   string                `json:"finish_reason,omitempty"`
+	ToolCalls      []core.ToolInvocation `json:"tool_calls,omitempty"`
 }
 
 type Payload struct {

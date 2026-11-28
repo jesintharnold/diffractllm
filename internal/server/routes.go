@@ -42,6 +42,9 @@ func (ds *DiffractLLMServer) routeHandlers() (http.Handler, error) {
 		}
 		handle := func(ctx *gin.Context) {
 			ctx.Set(logDataPlaneKey, true)
+			for _, param := range ctx.Params {
+				ctx.Request.SetPathValue(param.Key, param.Value)
+			}
 			ds.GenericRequestHandler(ctx.Writer, ctx.Request, &descriptor)
 		}
 		sdkPath.Handle(descriptor.Method, descriptor.Path, handle)

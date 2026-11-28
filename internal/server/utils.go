@@ -9,10 +9,13 @@ import (
 	"github.com/bytedance/sonic"
 )
 
+// price stores the pricing it bills with in rctx.Pricing, so the cost breakdown of the metrics row matches rctx.Cost.
 func (ds *DiffractLLMServer) price(rctx *core.DiffractLLMContext, pricing *core.Pricing) {
 	if rctx.Usage == nil || pricing == nil {
 		return
 	}
+	pricing = ds.ModelCatalog.WithToolPricing(rctx.VirtualKeyID, rctx.Modelkey.Provider, pricing, rctx.Usage)
+	rctx.Pricing = pricing
 	rctx.Cost = core.FromNanoUSD(core.ToNanoUSD(core.CalculateCost(*pricing, *rctx.Usage)))
 }
 

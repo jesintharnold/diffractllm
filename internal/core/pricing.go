@@ -241,6 +241,9 @@ type Pricing struct {
 	InputDBUCostPerToken            *float64 `json:"input_dbu_cost_per_token,omitempty"`
 	OutputDBUCostPerToken           *float64 `json:"output_dbu_cost_per_token,omitempty"`
 	OutputCostPerUnit               *float64 `json:"output_cost_per_unit,omitempty"`
+
+	// ImageGenTool is set per request, never in the catalog: the image model row for the image_generation tool.
+	ImageGenTool *Pricing `json:"image_gen_tool,omitempty"`
 }
 
 func rate(candidates ...*float64) float64 {
@@ -711,6 +714,9 @@ type Usage struct {
 	InputDBUs       int64 `json:"input_dbus,omitempty"`
 	OutputDBUs      int64 `json:"output_dbus,omitempty"`
 	Units           int64 `json:"units,omitempty"`
+
+	ImageGenModel string `json:"image_gen_model,omitempty"`
+	ImageGenTool  *Usage `json:"image_gen_tool,omitempty"` // image_generation tool tokens, priced on ImageGenModel
 }
 
 type CostLine struct {
@@ -807,6 +813,12 @@ func costLines(p Pricing, u Usage, add func(item, unit string, qty, unitCost flo
 	add("input", "dbu", float64(u.InputDBUs), rate(p.InputDBUCostPerToken))
 	add("output", "dbu", float64(u.OutputDBUs), rate(p.OutputDBUCostPerToken))
 	add("unit", "unit", float64(u.Units), rate(p.OutputCostPerUnit))
+
+	if u.ImageGenTool != nil && p.ImageGenTool != nil {
+		costLines(*p.ImageGenTool, *u.ImageGenTool, func(item, unit string, qty, unitCost float64) {
+			add("image_gen_tool_"+item, unit, qty, unitCost)
+		})
+	}
 }
 
 type PricingVariant struct {

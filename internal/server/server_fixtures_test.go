@@ -32,7 +32,7 @@ const testFeed = `{
   }
 }`
 
-func testStore(t *testing.T) *dbstore.Store {
+func testStore(t testing.TB) *dbstore.Store {
 	t.Helper()
 
 	path := filepath.Join(os.TempDir(), "diffractllm_server_test.db")
@@ -54,9 +54,14 @@ func emptyCatalog(t *testing.T) *modelcatalog.ModelCatalog {
 // integration path rather than a stub.
 func loadedCatalog(t *testing.T) *modelcatalog.ModelCatalog {
 	t.Helper()
+	return loadedCatalogFeed(t, testFeed)
+}
+
+func loadedCatalogFeed(t testing.TB, rows string) *modelcatalog.ModelCatalog {
+	t.Helper()
 
 	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(testFeed))
+		_, _ = w.Write([]byte(rows))
 	}))
 	t.Cleanup(feed.Close)
 

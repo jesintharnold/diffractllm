@@ -17,10 +17,14 @@ func (ds *DiffractLLMServer) listSDKModels(rctx *core.DiffractLLMContext, desc *
 
 	created := ds.ModelCatalog.LastSyncAt().Unix()
 	models := []core.DiffractLLMModel{}
+	seen := make(map[core.CatalogKey]struct{})
 	for _, m := range ds.ModelCatalog.Models(provider) {
-		if providers.ServesModelType(m.ModelType) && rctx.VirtualKeyPolicy.IsModelKeyAllowed(m.CatalogKey()) {
-			models = append(models, core.DiffractLLMModel{Provider: m.Provider, Name: m.ModelName, Created: created})
+		id := core.CatalogKey{Provider: m.Provider, ModelName: m.ModelName}
+		if _, dup := seen[id]; dup || !providers.ServesModelType(m.ModelType) || !rctx.VirtualKeyPolicy.IsModelKeyAllowed(m.CatalogKey()) {
+			continue
 		}
+		seen[id] = struct{}{}
+		models = append(models, core.DiffractLLMModel{Provider: m.Provider, Name: m.ModelName, Created: created})
 	}
 	rctx.ResponseStatus = http.StatusOK
 	rctx.JSON(http.StatusOK, desc.FromDiffract(models))

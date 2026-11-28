@@ -331,7 +331,38 @@ func (c *ModelCatalog) ModelsForProvider(provider core.Provider) []string {
 	return out
 }
 
+// ResolvePrice falls back to the chat price for a Responses call: most models have only a chat row, and the
+// per-token price is the same on both APIs. A Responses-only model (o3-pro) has its own row.
 func (c *ModelCatalog) ResolvePrice(virtualKeyID string, key core.CatalogKey, selectorKey string) *core.Pricing {
+	if p := c.resolvePrice(virtualKeyID, key, selectorKey); p != nil || key.ModelType != core.ModelTypeResponses {
+		return p
+	}
+	key.ModelType = core.ModelTypeChat
+	return c.resolvePrice(virtualKeyID, key, selectorKey)
+}
+
+// WithToolPricing adds the rates of the built-in tools in u that the model row does not have: code interpreter
+// sessions from the provider's container row, image_generation tokens from the image model's row. It returns a
+// copy; the catalog's rows do not change. A tool with no row costs 0, as in bifrost.
+func (c *ModelCatalog) WithToolPricing(virtualKeyID string, provider core.Provider, pricing *core.Pricing, u *core.Usage) *core.Pricing {
+	needSession := u.CodeSessions > 0 && pricing.CodeInterpreterCostPerSession == nil
+	needImage := u.ImageGenTool != nil
+	if !needSession && !needImage {
+		return pricing
+	}
+	out := *pricing
+	if needSession {
+		if row := c.ResolvePrice(virtualKeyID, core.CatalogKey{Provider: provider, ModelName: "container", ModelType: core.ModelTypeChat}, core.EmptySelectorKey); row != nil {
+			out.CodeInterpreterCostPerSession = row.CodeInterpreterCostPerSession
+		}
+	}
+	if needImage {
+		out.ImageGenTool = c.ResolvePrice(virtualKeyID, core.CatalogKey{Provider: provider, ModelName: u.ImageGenModel, ModelType: core.ModelTypeImageGeneration}, core.EmptySelectorKey)
+	}
+	return &out
+}
+
+func (c *ModelCatalog) resolvePrice(virtualKeyID string, key core.CatalogKey, selectorKey string) *core.Pricing {
 	basePtr := c.basePricing.Load()
 	if basePtr == nil {
 		return nil

@@ -1,0 +1,159 @@
+package server
+
+import (
+	"diffractllm/internal/core"
+	"diffractllm/internal/providers"
+	"net/http"
+
+	"go.uber.org/zap"
+)
+
+// responses serves every Responses endpoint as a passthrough: the client gets the provider's bytes, and usage and
+// tool calls are read on the way for billing and audit. A provider without the Responses interfaces gets a 400 (D7);
+// the chat fallback for those providers plugs in here later.
+func (ds *DiffractLLMServer) responses(
+	rctx *core.DiffractLLMContext, desc *providers.RouteDescriptor,
+	providerInstance providers.Provider, cred *core.Credential,
+	pricing *core.Pricing, dfRequest any) {
+
+	rp, served := providerInstance.(providers.ResponsesProvider)
+	lp, stored := providerInstance.(providers.ResponsesLifecycleProvider)
+	_, isObject := dfRequest.(*core.DiffractLLMResponsesObjectRequest)
+	if (isObject && !stored) || (!isObject && !served) {
+		writeErr(rctx, desc, providers.NewUnsupportedEndpoint(rctx.RequestKind, providerInstance.ProviderName()))
+		return
+	}
+
+	var res any
+	var err *core.DiffractLLMError
+	switch req := dfRequest.(type) {
+	case *core.DiffractLLMResponsesObjectRequest:
+		switch rctx.RequestKind {
+		case core.ResponsesDeleteRequest:
+			res, err = lp.ResponsesDelete(rctx, req, cred)
+		case core.ResponsesInputItemsRequest:
+			res, err = lp.ResponsesInputItems(rctx, req, cred)
+		default:
+			res, err = lp.ResponsesRetrieve(rctx, req, cred)
+		}
+
+	case *core.DiffractLLMResponsesModelRequest:
+		if rctx.RequestKind == core.ResponsesInputTokensRequest {
+			res, err = rp.ResponsesInputTokens(rctx, req, cred)
+			break
+		}
+		compacted, cerr := rp.ResponsesCompact(rctx, req, cred)
+		if cerr == nil {
+			rctx.Usage = compacted.Usage // compacted output is history: no tool calls
+		}
+		res, err = compacted, cerr
+
+	case *core.DiffractLLMResponsesRequest:
+		if !req.IsStreaming() {
+			created, cerr := rp.Responses(rctx, req, cred)
+			if cerr == nil {
+				rctx.ToolInvocations = core.ToolInvocationsFromItems(created.ID, created.Output)
+				rctx.Usage = created.Usage
+				rctx.Usage.AddToolUsage(created.ToolUsage, rctx.ToolInvocations, req.Tools)
+			}
+			res, err = created, cerr
+			break
+		}
+
+		if _, ok := rctx.Writer.(http.Flusher); !ok {
+			writeErr(rctx, desc, core.NewInternalError("server-handler", "client does not support streaming", nil))
+			return
+		}
+		events, serr := rp.ResponsesStream(rctx, req, cred)
+		if serr != nil {
+			writeErr(rctx, desc, serr)
+			return
+		}
+
+		rctx.SetHeader("Content-Type", "text/event-stream")
+		rctx.SetHeader("Cache-Control", "no-cache")
+		rctx.SetHeader("Connection", "keep-alive")
+		rctx.SetHeader("X-Accel-Buffering", "no")
+		rctx.Writer.WriteHeader(http.StatusOK)
+		rctx.ResponseStatus = http.StatusOK
+		rctx.Flush()
+
+		ctx := rctx.Context()
+		responseID := ""
+		for ev := range events {
+			if ctx.Err() != nil {
+				break
+			}
+			if ev == nil {
+				continue
+			}
+			if r := ev.Response; r != nil {
+				if r.ID != "" {
+					responseID = r.ID
+				}
+				if r.Usage != nil {
+					rctx.Usage = r.Usage
+				}
+			}
+			if inv, ok := core.ToolInvocationFromItem(responseID, ev.Item); ok {
+				rctx.RecordToolInvocation(inv) // output_item.added, then .done for the same call
+			}
+
+			var werr error
+			if len(ev.Raw) > 0 {
+				if rctx.StreamChunks == 0 {
+					rctx.Mark(core.StageFirstToken)
+				}
+				rctx.StreamChunks++
+				event, payload := desc.FromDiffractStream(ev)
+				werr = writeSSE(rctx, event, payload)
+			} else if ev.Error != nil {
+				event, payload := desc.StreamError(ev.Error)
+				werr = writeSSE(rctx, event, payload)
+			}
+			if werr != nil {
+				ds.logger.Debug("sse write failed", zap.Error(werr), zap.Int32("chunks", rctx.StreamChunks))
+				break
+			}
+
+			if ev.Error == nil && !ev.Type.IsTerminal() {
+				continue
+			}
+			// A terminal or error event ends the stream; usage comes only with the terminal event.
+			if ev.Type.IsTerminal() && ev.Response != nil {
+				rctx.StreamFinishReason = core.FinishReason(ev.Response.Status)
+				rctx.Usage.AddToolUsage(ev.Response.ToolUsage, rctx.ToolInvocations, req.Tools)
+			}
+			if ev.Error != nil {
+				rctx.Error = ev.Error
+				rctx.ResponseStatus = ev.Error.StatusCode
+			} else {
+				rctx.RequestCompleted = true
+			}
+			awaitResponsesStreamEnd(events)
+			ds.price(rctx, pricing)
+			return
+		}
+
+		// The client left, or a write to it failed: the pump stops once it sees the cancelled context.
+		rctx.StreamAborted = true
+		rctx.ResponseStatus = statusClientClosed
+		awaitResponsesStreamEnd(events)
+		ds.price(rctx, pricing)
+		return
+	}
+
+	if err != nil {
+		writeErr(rctx, desc, err)
+		return
+	}
+	ds.price(rctx, pricing) // no usage (retrieve, delete, input_items, input_tokens): no cost
+	rctx.ResponseStatus = http.StatusOK
+	writeJSON(rctx, http.StatusOK, desc.FromDiffract(res))
+	rctx.RequestCompleted = true
+}
+
+func awaitResponsesStreamEnd(ch <-chan *core.DiffractLLMResponsesStreamResponse) {
+	for range ch {
+	}
+}

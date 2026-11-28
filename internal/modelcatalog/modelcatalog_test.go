@@ -429,6 +429,46 @@ func TestResolvePriceNeedsABasePrice(t *testing.T) {
 		"an override on a model with no list price must not invent one")
 }
 
+// A Responses call uses the model's responses row when it has one, else the same model's chat row.
+func TestResolvePriceFallsBackToChatForResponses(t *testing.T) {
+	pro := variant(core.ProviderOpenAI, "o3-pro", "", 20, 80)
+	pro.RawKey, pro.ModelType = "openai/o3-pro", core.ModelTypeResponses
+	c := newCatalog(t, nil, []core.PricingVariant{variant(core.ProviderOpenAI, gpt4o, "", 2, 8), variant(core.ProviderOpenAI, "o3-pro", "", 1, 1), pro})
+	key := func(model string, kind core.ModelType) core.CatalogKey {
+		return core.CatalogKey{Provider: core.ProviderOpenAI, ModelName: model, ModelType: kind}
+	}
+
+	got := c.ResolvePrice(vkID, key(gpt4o, core.ModelTypeResponses), core.EmptySelectorKey)
+	require.NotNil(t, got)
+	assert.Equal(t, 2.0, *got.InputCostPerToken, "no responses row: the chat row")
+	assert.Equal(t, 20.0, *c.ResolvePrice(vkID, key("o3-pro", core.ModelTypeResponses), core.EmptySelectorKey).InputCostPerToken)
+	assert.Nil(t, c.ResolvePrice(vkID, key(gpt4o, core.ModelTypeEmbedding), core.EmptySelectorKey), "only Responses falls back")
+}
+
+func TestWithToolPricing(t *testing.T) {
+	container := variant(core.ProviderOpenAI, "container", "", 0, 0)
+	container.Pricing = core.Pricing{CodeInterpreterCostPerSession: ptr(0.03)}
+	image := variant(core.ProviderOpenAI, "gpt-image-2", "", 5, 40)
+	image.ModelType = core.ModelTypeImageGeneration
+	c := newCatalog(t, nil, []core.PricingVariant{container, image})
+
+	base := &core.Pricing{InputCostPerToken: ptr(1.0)}
+	assert.Same(t, base, c.WithToolPricing(vkID, core.ProviderOpenAI, base, &core.Usage{InputTokens: 5}), "no tools: the same pricing, no copy")
+
+	got := c.WithToolPricing(vkID, core.ProviderOpenAI, base, &core.Usage{CodeSessions: 1, ImageGenModel: "gpt-image-2", ImageGenTool: &core.Usage{}})
+	require.NotSame(t, base, got)
+	assert.Equal(t, 0.03, *got.CodeInterpreterCostPerSession, "from the container row")
+	require.NotNil(t, got.ImageGenTool)
+	assert.Equal(t, 5.0, *got.ImageGenTool.InputCostPerToken, "from the image model row")
+	assert.Nil(t, base.CodeInterpreterCostPerSession, "the input pricing is not changed")
+
+	own := &core.Pricing{CodeInterpreterCostPerSession: ptr(0.05)}
+	assert.Same(t, own, c.WithToolPricing(vkID, core.ProviderOpenAI, own, &core.Usage{CodeSessions: 1}), "the model row's own rate wins")
+
+	got = c.WithToolPricing(vkID, core.ProviderOpenAI, base, &core.Usage{ImageGenModel: "nope", ImageGenTool: &core.Usage{}})
+	assert.Nil(t, got.ImageGenTool, "an image model with no row costs 0")
+}
+
 // ---------- the client ----------
 
 func TestFetchParsesAFeed(t *testing.T) {

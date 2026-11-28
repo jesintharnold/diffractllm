@@ -33,9 +33,10 @@ type DiffractLLMContext struct {
 	AuthFrozen       bool
 
 	// === LOAD BALANCER ====
-	RequestedProvider  Provider
-	RequestedModel     string
-	SelectedCredential *Credential
+	RequestedProvider     Provider
+	RequestedModel        string
+	RequestedCredentialID string // from HeaderCredentialID; pins the credential, no fallback
+	SelectedCredential    *Credential
 
 	// === PROXY OUTCOME FIELDS ===
 	UpstreamStatus   int // last HTTP status the provider returned, retries included
@@ -50,7 +51,8 @@ type DiffractLLMContext struct {
 	ResponseBody     []byte // the JSON body sent to the client; nil for streams
 	Error            *DiffractLLMError
 
-	Usage *Usage
+	Usage           *Usage
+	ToolInvocations []ToolInvocation
 
 	Cost               float64
 	Pricing            *Pricing
@@ -77,6 +79,8 @@ const (
 var StageNames = [NumStages]string{"auth", "read_body", "parse", "admission", "routing", "upstream", "first_token"}
 
 func (rc *DiffractLLMContext) Mark(s Stage) { rc.Marks[s] = time.Since(rc.StartedAt) }
+
+const HeaderCredentialID = "x-diffract-credential-id"
 
 type UpstreamHeader struct {
 	Name string
@@ -199,6 +203,7 @@ func (rc *DiffractLLMContext) reset() {
 	rc.VirtualKeyPolicy = nil
 	rc.RequestedProvider = ""
 	rc.RequestedModel = ""
+	rc.RequestedCredentialID = ""
 	rc.SelectedCredential = nil
 
 	rc.AuthFrozen = false
@@ -213,6 +218,7 @@ func (rc *DiffractLLMContext) reset() {
 	rc.ResponseBody = nil
 	rc.Error = nil
 	rc.Usage = nil
+	rc.ToolInvocations = nil
 	rc.Cost = 0
 	rc.Pricing = nil
 	rc.StreamChunks = 0

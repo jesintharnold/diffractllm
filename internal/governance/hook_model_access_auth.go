@@ -50,6 +50,10 @@ func (hook *ModelAccessHook) Execute(rctx *core.DiffractLLMContext) *core.Diffra
 		return core.NewAuthFailed("virtual key policy is missing")
 	}
 
+	if !rctx.RequestKind.RequiresModel() {
+		return nil
+	}
+
 	requested := strings.TrimSpace(rctx.RequestedModel)
 	if requested == "" {
 		hook.logger.Debug("model access rejected", zap.String("virtual_key_id", rctx.VirtualKeyID), zap.String("reason", "model missing"))
