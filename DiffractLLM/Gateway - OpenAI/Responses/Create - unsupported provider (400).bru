@@ -1,0 +1,42 @@
+meta {
+  name: Create - unsupported provider (400)
+  type: http
+  seq: 14
+}
+
+post {
+  url: {{URL}}/openai/v1/responses
+  body: json
+  auth: inherit
+}
+
+headers {
+  Authorization: {{DIFFRACTLLM-TOKEN}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "model": "azure/gpt-5.6-terra",
+    "input": "hi"
+  }
+}
+
+tests {
+  test("400 on model", function () {
+    expect(res.status).to.equal(400);
+    expect(res.body.error.param).to.equal("model");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
+
+docs {
+  Phase 1 serves Responses only for OpenAI. Another provider gets 400 on `model`:
+  "responses is not supported for provider azure".
+  
+  The model must be allowed on the key and priced, or the request stops earlier with 403 or 400.
+}

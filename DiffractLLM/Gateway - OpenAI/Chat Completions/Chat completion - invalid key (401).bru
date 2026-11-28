@@ -1,0 +1,37 @@
+meta {
+  name: Chat completion - invalid key (401)
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{URL}}/openai/v1/chat/completions
+  body: json
+  auth: inherit
+}
+
+headers {
+  Authorization: Bearer dk-this-key-does-not-exist
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "model": "azure/gpt-5.6-terra",
+    "messages": [
+      { "role": "user", "content": "Say hello in five words." }
+    ]
+  }
+}
+
+settings {
+  encodeUrl: true
+}
+
+docs {
+  Fails on purpose: rejected at auth, before the body is read.
+
+  In metrics it shows as `result: rejected`, `http_status: 401`, counts as an error, and its
+  pipeline has only the `auth` stage. With `payload_mode: errors_only` its payload has the
+  client response (the error) and no client request.
+}

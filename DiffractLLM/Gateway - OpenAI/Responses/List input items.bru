@@ -1,0 +1,40 @@
+meta {
+  name: List input items
+  type: http
+  seq: 9
+}
+
+get {
+  url: {{URL}}/openai/v1/responses/{{RESPONSE_ID}}/input_items?limit=20&order=asc
+  body: none
+  auth: inherit
+}
+
+params:query {
+  limit: 20
+  order: asc
+}
+
+headers {
+  Authorization: {{DIFFRACTLLM-TOKEN}}
+  x-diffract-credential-id: {{CREDENTIAL_ID}}
+}
+
+tests {
+  test("200 with a list", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.object).to.equal("list");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
+
+docs {
+  Lists the input items of a stored response. `limit`, `order`, `after` and `include[]` go to
+  OpenAI as they are.
+  
+  The pin header is always required. Not billed.
+}

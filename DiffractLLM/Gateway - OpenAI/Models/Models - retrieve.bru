@@ -1,0 +1,24 @@
+meta {
+  name: Models - retrieve
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{URL}}/openai/v1/models/openai/gpt-4o
+  body: none
+  auth: inherit
+}
+
+headers {
+  Authorization: {{DIFFRACTLLM-TOKEN}}
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
+
+docs {
+  F-001. One model by <provider>/<model>. openai%2Fgpt-4o also works. Same rules as the list.
+}

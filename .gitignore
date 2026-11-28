@@ -9,8 +9,6 @@ graft/
 .mcp.json
 .ignore
 data
-DiffractLLM/*
-*.bru
 
 # Node / frontend: dependencies, build output, caches and local env files
 node_modules/

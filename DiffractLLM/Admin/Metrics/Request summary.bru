@@ -1,0 +1,47 @@
+meta {
+  name: Request summary
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{URL}}/v1/admin/metrics/requests/summary?from={{from}}&to={{to}}
+  body: none
+  auth: inherit
+}
+
+params:query {
+  from: {{from}}
+  to: {{to}}
+}
+
+settings {
+  encodeUrl: true
+}
+
+docs {
+  Histogram. The server picks the bucket from the range (Bifrost's table):
+  < 2h → 1 min · < 24h → 10 min · < 3d → 1 h · < 7d → 8 h · ≤ 31d → 1 day · < 90d → 3 days.
+
+  Bars sit on clock boundaries (UTC), so the first and last can be partial.
+  Empty buckets come back with zeros and `providers: []`.
+
+  ```json
+  {
+    "from": "2026-10-01T18:45:06Z",
+    "to": "2026-10-01T19:45:06Z",
+    "bucket_seconds": 60,
+    "points": [
+      {
+        "t": "2026-10-01T18:45:00Z",
+        "errors": 1,
+        "cancelled": 0,
+        "providers": [
+          { "provider": "azure", "success": 4 },
+          { "provider": "openai", "success": 17 }
+        ]
+      }
+    ]
+  }
+  ```
+}

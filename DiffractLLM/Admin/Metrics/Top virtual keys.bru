@@ -1,0 +1,45 @@
+meta {
+  name: Top virtual keys
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{URL}}/v1/admin/metrics/virtual-keys/top?from={{from}}&to={{to}}&limit=10
+  body: none
+  auth: inherit
+}
+
+params:query {
+  from: {{from}}
+  to: {{to}}
+  limit: 10
+}
+
+settings {
+  encodeUrl: true
+}
+
+docs {
+  Virtual keys ranked by spend in the window (requests break ties). `limit` defaults to 10, max 50.
+  Requests rejected before a key was resolved are not counted.
+
+  - `errors`: every result except `ok` and `client_abort`.
+  - `tokens`: billed = input + output.
+
+  ```json
+  {
+    "rows": [
+      {
+        "virtual_key_id": "vk_acme",
+        "client_id": "acme-prod",
+        "requests": 1284,
+        "errors": 12,
+        "tokens": 2806512,
+        "spend_usd": 4.18,
+        "last_used": "2026-10-05T09:41:12Z"
+      }
+    ]
+  }
+  ```
+}

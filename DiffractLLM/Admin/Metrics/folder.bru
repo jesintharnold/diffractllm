@@ -1,0 +1,39 @@
+meta {
+  name: Metrics
+  seq: 6
+}
+
+auth {
+  mode: inherit
+}
+
+script:pre-request {
+  // Default window is the last hour (the minimum); set from/to on the environment to override.
+  if (!bru.getEnvVar("from")) bru.setVar("from", new Date(Date.now() - 3600e3).toISOString());
+  if (!bru.getEnvVar("to")) bru.setVar("to", new Date().toISOString());
+}
+
+docs {
+  Read-only views over the metrics engine (DuckDB). All times are RFC3339, returned in UTC.
+
+  - `from` / `to` are required: at least 1 hour, at most `max_window` (90 days).
+  - Money is USD, latency is ms.
+  - 400 bad params · 404 unknown id · 503 metrics disabled · 504 query timeout.
+
+  ## End-to-end test
+
+  Events are written every `flush_interval` (5s), so wait ~5s after sending before reading.
+
+  1. Gateway - OpenAI: send "Chat completion", "Chat completion - streaming",
+     "Chat completion - invalid key (401)" and "Chat completion - unknown model".
+  2. Admin - stats: `metrics` → `events_flush` shows `written` > 0.
+  3. Overview stats: `requests` 4, `errors` 2.
+  4. List requests: newest first; this stores the newest `eventId`.
+  5. Request detail: pipeline, upstream (`attempts`, `request_id`), cost lines, `payload_state`.
+  6. Request payload: bodies for the two failed requests (`payload_mode: errors_only`).
+     For a successful one, set `payload_mode: full` in `server.yaml` and restart.
+  7. Request summary, Top virtual keys, Budget spend (put your budget id in the path).
+
+  To open a request other than the newest, copy its `id` from List requests into the
+  `eventId` variable.
+}

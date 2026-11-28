@@ -1,0 +1,31 @@
+meta {
+  name: Retrieve - without pin (400)
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{URL}}/openai/v1/responses/{{RESPONSE_ID}}
+  body: none
+  auth: inherit
+}
+
+headers {
+  Authorization: {{DIFFRACTLLM-TOKEN}}
+}
+
+tests {
+  test("400 on the pin header", function () {
+    expect(res.status).to.equal(400);
+    expect(res.body.error.param).to.equal("x-diffract-credential-id");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
+
+docs {
+  Retrieve, delete and input_items always need the pin header. Without it: 400.
+}

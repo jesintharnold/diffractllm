@@ -1,0 +1,77 @@
+meta {
+  name: Responses
+  seq: 2
+}
+
+auth {
+  mode: inherit
+}
+
+vars:pre-request {
+  CREDENTIAL_ID: <openai-credential-id>
+}
+
+docs {
+  # OpenAI Responses API (phase 1)
+
+  Provider: OpenAI only. Every route is also served at `/openai/...` without `/v1`, and at `/v1/...`.
+
+  ## Set up before you run
+
+  1. Set `CREDENTIAL_ID` (folder vars) to the id of an OpenAI credential on the virtual key.
+     Get it from **Admin > Providers > List credentials** (provider `openai`).
+  2. Run **Create** first. Its post-response script sets the runtime var `RESPONSE_ID`.
+     The requests that use a stored response read `RESPONSE_ID`.
+
+  ## Endpoints
+
+  | Request | Route | Billed | Tool calls recorded | Pin header |
+  | --- | --- | --- | --- | --- |
+  | Create | `POST /v1/responses` | yes | yes | only with stored state |
+  | Create - streaming | `POST /v1/responses`, `stream: true` | yes | yes | only with stored state |
+  | Retrieve | `GET /v1/responses/{id}` | no | no | always |
+  | List input items | `GET /v1/responses/{id}/input_items` | no | no | always |
+  | Count input tokens | `POST /v1/responses/input_tokens` | no | no | only with stored state |
+  | Compact | `POST /v1/responses/compact` | yes | no | only with stored state |
+  | Delete | `DELETE /v1/responses/{id}` | no | no | always |
+
+  ## The credential pin: x-diffract-credential-id
+
+  OpenAI stores a response under the API key that created it. Only that key can read, delete or
+  continue it. The gateway does not store responses, so the client tells it which credential to use.
+
+  - The header is the id of a gateway credential (not the OpenAI API key).
+  - The pin has the highest precedence: it overrides the load balancer and the weights.
+  - There is no fallback. If the pinned credential fails, the request fails.
+  - The header is required on retrieve, delete and input_items (they have no model).
+  - The header is required when the body has stored state: `previous_response_id`, `conversation`,
+    or an input item of type `reasoning` or `compaction` with `encrypted_content`.
+  - Without the header in these cases: 400, `param: x-diffract-credential-id`.
+  - A credential id that is not on the key, is disabled, or does not allow the model: 400 on the same param.
+
+  Send the pin on **Create** too, if you will continue or retrieve the response. Without it, the
+  load balancer can pick a credential that you do not know. The gateway does not return the
+  credential id in the reply.
+
+  ## Billing
+
+  - Tokens: on the `responses` price row of the model; when there is none, on its `chat` row.
+  - Web search: `tool_usage.web_search.num_requests`, else the number of `web_search_call` items,
+    at the model's search rate.
+  - Code interpreter: one session per distinct `container_id`, at the `openai/container` row rate.
+  - Image generation tool: its tokens at the image model's row (default `gpt-image-2`).
+  - A tool with no price row costs 0.
+  - Streams are billed at `response.completed`. A cut or abandoned stream costs 0 (usage comes only
+    in the terminal event).
+  - Retrieve, delete, input_items and input_tokens: no price lookup and no budget check. A key over
+    budget can still call them.
+
+  ## Not supported yet (400 or no route)
+
+  - `background: true`: 400 on `background`.
+  - `GET /v1/responses/{id}?stream=true`: 400 on `stream`.
+  - `POST /v1/responses/{id}/cancel`: no route (404).
+  - WebSocket mode: no route.
+  - Providers other than OpenAI (Azure included): 400 on `model`,
+    "<kind> is not supported for provider <name>".
+}

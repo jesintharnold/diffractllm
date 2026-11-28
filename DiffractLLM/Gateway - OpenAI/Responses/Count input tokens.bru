@@ -1,0 +1,44 @@
+meta {
+  name: Count input tokens
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{URL}}/openai/v1/responses/input_tokens
+  body: json
+  auth: inherit
+}
+
+headers {
+  Authorization: {{DIFFRACTLLM-TOKEN}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "model": "openai/gpt-4o",
+    "input": "How many tokens is this sentence?"
+  }
+}
+
+tests {
+  test("200 with a token count", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.input_tokens).to.be.a("number");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
+
+docs {
+  Counts the input tokens of a request without running the model. The body has the same shape as
+  Create.
+  
+  - Not billed, no budget check. The model must be allowed on the key.
+  - The pin header is needed only when the body has stored state (for example
+    `previous_response_id`).
+}

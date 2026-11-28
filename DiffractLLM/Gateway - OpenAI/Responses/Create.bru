@@ -1,0 +1,55 @@
+meta {
+  name: Create
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{URL}}/openai/v1/responses
+  body: json
+  auth: inherit
+}
+
+headers {
+  Authorization: {{DIFFRACTLLM-TOKEN}}
+  Content-Type: application/json
+  x-diffract-credential-id: {{CREDENTIAL_ID}}
+}
+
+body:json {
+  {
+    "model": "openai/gpt-4o",
+    "input": "Write one sentence about the sea.",
+    "store": true
+  }
+}
+
+script:post-response {
+  if (res.status === 200 && res.body && res.body.id) {
+    bru.setVar("RESPONSE_ID", res.body.id);
+  }
+}
+
+tests {
+  test("200 with a response id", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.object).to.equal("response");
+    expect(res.body.id).to.be.a("string");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
+
+docs {
+  Creates a response. The gateway changes only `model` (`openai/gpt-4o` becomes `gpt-4o`) and
+  sends every other byte of the body to OpenAI. The reply is OpenAI's body, unchanged.
+  
+  - The pin header is optional here. It is sent so the next requests (retrieve, follow-up, delete)
+    use the same credential.
+  - `store: true` makes OpenAI keep the response, so it can be retrieved and continued.
+  - The post-response script sets `RESPONSE_ID` for the other requests.
+  - Billed on tokens. Check the cost on the metrics row (Admin > Metrics > List requests).
+}

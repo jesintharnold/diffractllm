@@ -1,0 +1,18 @@
+meta {
+  name: Chat Completions
+  seq: 1
+}
+
+auth {
+  mode: inherit
+}
+
+docs {
+  OpenAI chat completions: `POST /openai/v1/chat/completions`.
+
+  The `model` field selects the provider: `openai/gpt-4o` routes to OpenAI. A bare name like `gpt-4o`
+  draws across the providers on the virtual key.
+
+  Each call is billed on tokens. The gateway records the tool calls in each reply (type `function`,
+  executor `client`) on the metrics row.
+}

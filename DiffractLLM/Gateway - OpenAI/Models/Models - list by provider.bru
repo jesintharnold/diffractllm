@@ -1,0 +1,24 @@
+meta {
+  name: Models - list by provider
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{URL}}/openai/v1/models?provider=openai
+  body: none
+  auth: inherit
+}
+
+headers {
+  Authorization: {{DIFFRACTLLM-TOKEN}}
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
+
+docs {
+  F-001. Same list, one provider only. A provider the key cannot use returns data: [].
+}

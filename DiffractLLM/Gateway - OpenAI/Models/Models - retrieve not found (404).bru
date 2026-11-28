@@ -1,0 +1,24 @@
+meta {
+  name: Models - retrieve not found (404)
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{URL}}/openai/v1/models/nosuch/gpt-4o
+  body: none
+  auth: inherit
+}
+
+headers {
+  Authorization: {{DIFFRACTLLM-TOKEN}}
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
+
+docs {
+  F-001. Missing model, a model the key cannot use, or an unknown provider: 404 model_not_found, param model.
+}

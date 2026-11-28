@@ -1,0 +1,45 @@
+meta {
+  name: Budget spend
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{URL}}/v1/admin/metrics/budgets/:id?from={{from}}&to={{to}}
+  body: none
+  auth: inherit
+}
+
+params:query {
+  from: {{from}}
+  to: {{to}}
+}
+
+params:path {
+  id: 01a0c52b-2905-7504-aef3-455c0299c692
+}
+
+settings {
+  encodeUrl: true
+}
+
+docs {
+  How a budget was consumed over time. Name, limit, period and live total come from
+  `GET /v1/admin/budgets/:id`; this adds only the spend per bar.
+
+  Same buckets as "Request summary" (server-picked, clock-aligned, UTC); empty bars are 0.
+  An unknown budget id returns all zeros, not 404 — the metrics store does not know budgets.
+
+  ```json
+  {
+    "budget_id": "01a0c52b-2905-7504-aef3-455c0299c692",
+    "from": "2026-10-04T10:00:00Z",
+    "to": "2026-10-05T10:00:00Z",
+    "bucket_seconds": 3600,
+    "points": [
+      { "t": "2026-10-04T10:00:00Z", "spend_usd": 0.81 },
+      { "t": "2026-10-04T11:00:00Z", "spend_usd": 0 }
+    ]
+  }
+  ```
+}
