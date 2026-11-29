@@ -18,13 +18,16 @@ import {
   MODELS_PAGE,
   useCatalogModels,
   useCatalogSummary,
+  type CatalogPricing,
   type ModelFilters,
+  type TokenPricing,
 } from '@/features/catalog/api'
 import { formatCompact, formatCount } from '@/lib/format'
 import { providerLabel } from '@/lib/provider-colors'
 import { cn } from '@/lib/utils'
 
 const ALL = 'all' // Radix Select has no empty value, so "all" stands for no filter
+// Every mode the catalog stores (core ModelType), so a filter can find any model it lists.
 const TYPES = [
   'chat',
   'completion',
@@ -36,6 +39,16 @@ const TYPES = [
   'audio_speech',
   'moderation',
   'rerank',
+  'search',
+  'video_generation',
+  'realtime',
+  'ocr',
+  'vector_store',
+  '3d',
+  'decisions',
+  'evaluation',
+  'guardrail',
+  'extraction',
 ]
 const SEARCH_DELAY_MS = 250
 
@@ -49,6 +62,12 @@ function per1M(perToken?: number): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: p > 0 && p < 0.01 ? 4 : 2,
   })
+}
+
+// A model priced only by token-count tiers (no flat rate) shows its first tier, the rate a normal
+// request pays.
+function rateOf(p: CatalogPricing | undefined, key: keyof TokenPricing): number | undefined {
+  return p?.[key] ?? p?.tiered_pricing?.[0]?.[key]
 }
 
 function context(tokens?: number): string {
@@ -206,13 +225,14 @@ export function ModelsTab() {
               </TableRow>
             ) : (
               rows.map((m) => {
-                const price = m.pricing
-                const cells = [
-                  price?.input_cost_per_token,
-                  price?.output_cost_per_token,
-                  price?.cache_read_input_token_cost,
-                  price?.cache_creation_input_token_cost,
-                ].map(per1M)
+                const cells = (
+                  [
+                    'input_cost_per_token',
+                    'output_cost_per_token',
+                    'cache_read_input_token_cost',
+                    'cache_creation_input_token_cost',
+                  ] as const
+                ).map((key) => per1M(rateOf(m.pricing, key)))
                 return (
                   <TableRow key={`${m.provider}/${m.model_name}/${m.model_type}`} className="h-[46px] hover:bg-nav-selected">
                     <TableCell className="pl-5 font-mono font-medium">{m.model_name}</TableCell>

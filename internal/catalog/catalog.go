@@ -86,7 +86,7 @@ type ModelCatalog struct {
 
 	workers *worker.Group
 
-	logLastDigest string // feed digest of the last sync; only the sync job touches it
+	syncedDigest string // feed digest the store and snapshots hold; only the sync job touches it
 }
 
 func NewModelCatalog(store Store, cfg config.ModelCatalogConfig) *ModelCatalog {
@@ -163,6 +163,24 @@ func (c *ModelCatalog) syncCatalog(ctx context.Context) (detail worker.Detail, e
 		return nil, fmt.Errorf("fetch catalog feed: %w", err)
 	}
 
+	detail = worker.Detail{
+		"models_fetched":   len(*models),
+		"variants_fetched": len(*variants),
+		"models_unknown":   src.TotalUnknown,
+		"models_invalid":   src.TotalInvalid,
+		"invalid_examples": src.InvalidExamples,
+		"aliases_resolved": src.TotalAliases,
+		"rows_folded":      src.TotalFolded,
+		"limits_dropped":   src.DroppedLimits,
+		"digest":           src.Digest,
+		"unchanged":        src.Digest == c.syncedDigest,
+	}
+	// The same feed bytes as the last successful sync: the store and snapshots already hold them, so
+	// skip rewriting all ~8,500 rows each interval. Custom prices reload on their own changes.
+	if src.Digest == c.syncedDigest {
+		return detail, nil
+	}
+
 	if err := c.store.BulkSyncModelMetadata(*models); err != nil {
 		return nil, fmt.Errorf("write model metadata: %w", err)
 	}
@@ -180,25 +198,12 @@ func (c *ModelCatalog) syncCatalog(ctx context.Context) (detail worker.Detail, e
 		return nil, err
 	}
 
-	// Runs every sync; Info only when the feed changed, failures are logged by the worker.
-	if src.Digest != c.logLastDigest {
-		c.logLastDigest = src.Digest
-		c.logger.Info("catalog updated", zap.Int("models", len(*models)), zap.Int("prices", len(*variants)),
-			zap.Int("unknown", src.TotalUnknown), zap.Int("invalid", src.TotalInvalid), zap.Strings("invalid_examples", src.InvalidExamples),
-			zap.Int("aliases", src.TotalAliases), zap.Int("folded", src.TotalFolded), zap.Int("limits_dropped", src.DroppedLimits))
-	}
-
-	return worker.Detail{
-		"models_fetched":   len(*models),
-		"variants_fetched": len(*variants),
-		"models_unknown":   src.TotalUnknown,
-		"models_invalid":   src.TotalInvalid,
-		"invalid_examples": src.InvalidExamples,
-		"aliases_resolved": src.TotalAliases,
-		"rows_folded":      src.TotalFolded,
-		"limits_dropped":   src.DroppedLimits,
-		"digest":           src.Digest,
-	}, nil
+	// Set only after the write and the loads succeed, so a failed sync is retried in full.
+	c.syncedDigest = src.Digest
+	c.logger.Info("catalog updated", zap.Int("models", len(*models)), zap.Int("prices", len(*variants)),
+		zap.Int("unknown", src.TotalUnknown), zap.Int("invalid", src.TotalInvalid), zap.Strings("invalid_examples", src.InvalidExamples),
+		zap.Int("aliases", src.TotalAliases), zap.Int("folded", src.TotalFolded), zap.Int("limits_dropped", src.DroppedLimits))
+	return detail, nil
 }
 
 func (c *ModelCatalog) loadModels() error {

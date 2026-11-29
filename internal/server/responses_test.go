@@ -551,6 +551,9 @@ func BenchmarkChatHotPathAdditions(b *testing.B) {
 func BenchmarkGatewayRequest(b *testing.B) {
 	gw := newResponsesGateway(b)
 	gw.hook.ch = nil
+	// Thousands of iterations spend far past the fixture's $100 budget, so the later cases would get
+	// budget_exceeded; give the benchmark a budget it cannot reach.
+	gw.gov.BudgetCache.LoadBudgets([]*budget.Budget{{ID: "b-resp", Name: "responses", BudgetLimit: kinds.ToNanoUSD(1e9)}})
 
 	// The baseline: the same request straight to the fake upstream, so gateway overhead = a case minus this.
 	b.Run("upstream_only", func(b *testing.B) {

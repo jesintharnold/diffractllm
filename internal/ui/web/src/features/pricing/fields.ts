@@ -68,6 +68,16 @@ export interface FieldSection {
   fields: FieldInfo[]
 }
 
+// The fields an override edits: flat per-unit rates. Lists and objects (tiered_pricing,
+// off_peak_pricing), text (web_search_billing_unit) and multipliers (not billed yet) are left out.
+export function rateFields(p: Record<string, unknown> | undefined): PricingFields {
+  const out: PricingFields = {}
+  for (const [key, value] of Object.entries(p ?? {})) {
+    if (typeof value === 'number' && !key.endsWith('_multiplier')) out[key] = value
+  }
+  return out
+}
+
 // Every field the model's base price defines plus any the override sets, grouped into
 // sections; empty sections are dropped.
 export function fieldSections(bases: PricingFields[], override: PricingFields): FieldSection[] {

@@ -21,7 +21,7 @@ import {
   type PricingFields,
   type Scope,
 } from '@/features/pricing/api'
-import { describe, fieldSections, plain, pricingJSON, rateText, type FieldInfo } from '@/features/pricing/fields'
+import { describe, fieldSections, plain, pricingJSON, rateFields, rateText, type FieldInfo } from '@/features/pricing/fields'
 import { providerLabel } from '@/lib/provider-colors'
 import { cn } from '@/lib/utils'
 
@@ -260,9 +260,10 @@ function OverrideForm({ editing, onDone }: { editing: Override | null; onDone: (
 
   const base = useBasePrices(model?.model_name ?? '', model?.model_type ?? '')
   const bases = (base.data ?? []).filter((b) => scope !== 'provider' || b.provider === provider)
-  const baseValue = (key: string) => bases.find((b) => b.pricing?.[key] !== undefined)?.pricing?.[key]
+  const baseRates = bases.map((b) => rateFields(b.pricing))
+  const baseValue = (key: string) => baseRates.find((r) => r[key] !== undefined)?.[key]
   const sections = fieldSections(
-    bases.map((b) => b.pricing ?? {}),
+    baseRates,
     Object.fromEntries(Object.entries(prices).map(([k, v]) => [k, v === '' ? undefined : Number(v)])),
   )
 

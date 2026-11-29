@@ -3,6 +3,7 @@ package catalog
 import (
 	"encoding/json"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -233,4 +234,29 @@ func gridRate(grid []ImagePrice, quality, steps string, pixels int64) (float64, 
 		}
 	}
 	return best, bestBand >= 0
+}
+
+// without returns the tiers with each rate the override sets removed, so a flat override applies at every
+// token count instead of losing to the base row's tiers (the rate functions read tiers before the flat rate).
+// The base slice is shared by the snapshot, so it is copied, never changed.
+func (t PriceTiers) without(override Pricing) PriceTiers {
+	in := override.InputCostPerToken != nil
+	out := override.OutputCostPerToken != nil
+	read := override.CacheReadInputTokenCost != nil || override.InputCostPerTokenCacheHit != nil
+	if len(t) == 0 || (!in && !out && !read) {
+		return t
+	}
+	tiers := slices.Clone(t)
+	for i := range tiers {
+		if in {
+			tiers[i].InputCostPerToken = nil
+		}
+		if out {
+			tiers[i].OutputCostPerToken = nil
+		}
+		if read {
+			tiers[i].CacheReadInputTokenCost = nil
+		}
+	}
+	return tiers
 }

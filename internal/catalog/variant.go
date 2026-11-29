@@ -300,6 +300,8 @@ func MergePricing(base, override Pricing) Pricing {
 	}
 	if len(override.TieredPricing) > 0 {
 		merged.TieredPricing = override.TieredPricing
+	} else {
+		merged.TieredPricing = merged.TieredPricing.without(override)
 	}
 	if len(override.ServiceTiers) > 0 {
 		merged.ServiceTiers = override.ServiceTiers

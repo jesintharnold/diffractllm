@@ -936,10 +936,11 @@ func TestFetchCapturesEveryEdgeCase(t *testing.T) {
 	assert.Equal(t, StringList{"00:00-00:00"}, gptPrice.Pricing.OffPeakPricing.Windows[0].HoursUTC, "a single string is a one-item list")
 	assert.Contains(t, string(gptPrice.Raw), "prompt_cache_min_tokens", "the raw entry is kept")
 
-	// Region selector: azure/eu/... is a price variant of the base model, not a model of its own.
-	assert.NotContains(t, byModel, "azure/eu/gpt-6.1-terra/chat")
-	assert.Equal(t, `{"region":"eu"}`, byRaw["azure/eu/gpt-6.1-terra"].Selectors.CanonicalKey())
-	assert.Equal(t, "gpt-6.1-terra", byRaw["azure/eu/gpt-6.1-terra"].ModelName)
+	// Region: only the provider is stripped, so azure/eu/... is the model eu/... with its own price, as in bifrost.
+	assert.Contains(t, byModel, "azure/eu/gpt-6.1-terra/chat")
+	assert.Equal(t, "eu/gpt-6.1-terra", byRaw["azure/eu/gpt-6.1-terra"].ModelName)
+	assert.True(t, byRaw["azure/eu/gpt-6.1-terra"].Selectors.IsEmpty())
+	assert.InDelta(t, 1.1e-6, *byRaw["azure/eu/gpt-6.1-terra"].Pricing.InputCostPerToken, 1e-15)
 
 	// Alias: an extra model name with the target's prices.
 	alias := byModel["azure/gpt-terra-latest/chat"]
@@ -1053,4 +1054,17 @@ func TestResolvePriceDecisionsUsesTheChatRowsDecisionRates(t *testing.T) {
 	assert.Equal(t, 2.0, *got.OutputCostPerToken, "no decisions rate: the chat rate")
 	assert.Equal(t, 1.0, *c.ResolvePrice(vkID, chatKey(kinds.ProviderOpenAI, "gpt-6"), EmptySelectorKey).InputCostPerToken,
 		"a chat call keeps the chat rate")
+}
+
+// 50 feed models are priced only by tiers; an override of their input rate must apply, and the
+// catalog's own tiers must stay untouched for everyone else.
+func TestMergePricingOverrideBeatsBaseTiers(t *testing.T) {
+	base := Pricing{TieredPricing: PriceTiers{
+		{Range: []float64{0, 32000}, InputCostPerToken: ptr(1.0), OutputCostPerToken: ptr(2.0)},
+	}}
+	merged := MergePricing(base, Pricing{InputCostPerToken: ptr(7.0)})
+
+	assert.Equal(t, 70.0, CalculateCost(merged, kinds.Usage{InputTokens: 10}), "the override's input rate")
+	assert.Equal(t, 20.0, CalculateCost(merged, kinds.Usage{OutputTokens: 10}), "output still from the tier")
+	assert.Equal(t, 1.0, *base.TieredPricing[0].InputCostPerToken, "the base row is not changed")
 }

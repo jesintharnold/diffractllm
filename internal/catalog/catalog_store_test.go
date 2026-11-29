@@ -410,3 +410,37 @@ func TestCreateCustomPricingRejectsDuplicateScopes(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, rows, 3)
 }
+
+// An unchanged feed is not rewritten to the store each interval; a changed one is written and loaded.
+func TestSyncCatalogSkipsAnUnchangedFeed(t *testing.T) {
+	var body atomic.Value
+	body.Store(`{"gpt-4o": {"mode":"chat","provider":"openai","input_cost_per_token":0.001}}`)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(body.Load().(string)))
+	}))
+	defer server.Close()
+
+	store := testStore(t)
+	c := catalog.NewModelCatalog(store, config.ModelCatalogConfig{SourceURL: server.URL})
+
+	first, err := c.SyncCatalogForTest(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, false, first["unchanged"])
+
+	// A row removed behind the catalog's back stays removed: the second sync does not write.
+	require.NoError(t, store.DB.Exec("DELETE FROM model_pricing").Error)
+	second, err := c.SyncCatalogForTest(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, true, second["unchanged"])
+	rows, err := store.ListModelPricing()
+	require.NoError(t, err)
+	assert.Empty(t, rows, "an unchanged feed is not rewritten")
+	assert.True(t, c.HasModel(kinds.ProviderOpenAI, gpt4o), "the snapshot keeps serving")
+
+	body.Store(`{"gpt-4o": {"mode":"chat","provider":"openai","input_cost_per_token":0.002},
+	  "gpt-4o-mini": {"mode":"chat","provider":"openai","input_cost_per_token":0.001}}`)
+	third, err := c.SyncCatalogForTest(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, false, third["unchanged"])
+	assert.True(t, c.HasModel(kinds.ProviderOpenAI, "gpt-4o-mini"), "a changed feed is loaded")
+}

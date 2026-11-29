@@ -68,13 +68,23 @@ export interface TokenPricing {
   cache_creation_input_token_cost?: number
 }
 
+// One token-count tier of tiered_pricing; some models are priced only by these.
+export type PriceTier = TokenPricing & { range?: number[] }
+
+// A price as the catalog stores it, every field it sets. Rates are numbers; a few fields are
+// lists, objects or text (tiered_pricing, off_peak_pricing, web_search_billing_unit, ...).
+export interface CatalogPricing extends TokenPricing {
+  tiered_pricing?: PriceTier[]
+  [key: string]: unknown
+}
+
 export interface CatalogModel {
   id?: string
   provider: string
   model_name: string
   model_type: string
   limits: { context_window?: number; max_output_tokens?: number }
-  pricing?: TokenPricing & Record<string, number | undefined> // every core.Pricing field it sets
+  pricing?: CatalogPricing
 }
 
 export interface ModelFilters {

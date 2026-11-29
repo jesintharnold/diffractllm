@@ -34,10 +34,6 @@ var (
 	sizeMarker  = regexp.MustCompile(`^(\d+|max)-x-(\d+|max)$`)
 	stepsMarker = regexp.MustCompile(`^(\d+|max)-steps$`)
 
-	// A leading key segment that names a region or data zone, not part of the model name:
-	// azure/eu/gpt-4o, azure/us-gov/..., bedrock/us-gov-east-1/..., bedrock_mantle/ap-southeast-2/...
-	regionSegment = regexp.MustCompile(`^(us|eu|apac|global|global-standard|us-gov|(?:us|eu|ap|ca|sa|me|af|il|mx)(?:-gov)?-[a-z]+-\d)$`)
-
 	qualityMarkers = map[string]struct{}{
 		"low": {}, "medium": {}, "high": {},
 		"standard": {}, "hd": {}, "auto": {},
@@ -586,7 +582,8 @@ func foldProvider(raw string) kinds.Provider {
 	return kinds.Provider(raw)
 }
 
-// splitKey turns a feed key into the model name and its selectors (image size, steps, quality, region).
+// splitKey turns a feed key into the model name and its image selectors (size, steps, quality). Only the provider
+// is stripped: a region stays in the name (azure/eu/gpt-4o is model eu/gpt-4o), as in bifrost.
 func splitKey(schema *SourceSchema, rawModelKey string) (string, SelectorSet, error) {
 	parts := strings.Split(rawModelKey, "/")
 	if len(parts) > 1 && (parts[0] == schema.Provider || parts[0] == string(schema.diffractProvider)) {
@@ -594,11 +591,6 @@ func splitKey(schema *SourceSchema, rawModelKey string) (string, SelectorSet, er
 	}
 
 	values := make(map[string]string, 4)
-	if len(parts) > 1 && regionSegment.MatchString(parts[0]) {
-		values["region"] = parts[0]
-		parts = parts[1:]
-	}
-
 	consumed := false
 	if schema.diffracModelType == kinds.ModelTypeImageGeneration {
 	walk:
