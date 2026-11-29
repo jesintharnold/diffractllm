@@ -83,6 +83,15 @@ func (ds *DiffractLLMServer) chatCompletion(
 				if deltas := chunk.Choices[i].Delta.ToolCalls; len(deltas) > 0 {
 					invocations.Add(chunk.ID, chunk.Choices[i].Index, deltas)
 				}
+				if reason := chunk.Choices[i].FinishReason; reason != nil {
+					invocations.Finish(chunk.Choices[i].Index, *reason)
+				}
+			}
+
+			// The usage-only chunk (no choices) is always requested upstream for billing, and read above;
+			// OpenAI sends it to a client only when the client set stream_options.include_usage.
+			if len(chunk.Choices) == 0 && chunk.Usage != nil && !req.IncludeUsage() {
+				continue
 			}
 
 			if rctx.StreamChunks == 0 {

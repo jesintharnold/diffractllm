@@ -110,8 +110,22 @@ func ToolInvocationsFromItems(responseID string, items []ResponsesItem) []ToolIn
 
 // ---------- chat ----------
 
+const (
+	ToolStatusCompleted  = "completed"
+	ToolStatusIncomplete = "incomplete" // the choice stopped early (length, content_filter) or never finished
+)
+
+// chatToolCallStatus is the status of a chat choice's tool calls, from how the choice finished: a call cut
+// by the token limit or a content filter has partial arguments.
+func chatToolCallStatus(reason FinishReason) string {
+	if reason == FinishLength || reason == FinishContentFilter {
+		return ToolStatusIncomplete
+	}
+	return ToolStatusCompleted
+}
+
 func chatToolInvocation(responseID string, call *ToolCall) (ToolInvocation, bool) {
-	inv := ToolInvocation{API: ToolAPIChat, ResponseID: responseID, Executor: ToolExecutorClient, Status: "completed"}
+	inv := ToolInvocation{API: ToolAPIChat, ResponseID: responseID, Executor: ToolExecutorClient, Status: ToolStatusCompleted}
 	if call.ID != nil {
 		inv.CallID = *call.ID
 	}
@@ -140,6 +154,9 @@ func ToolInvocationsFromChat(res *DiffractLLMChatCompletionResponse) []ToolInvoc
 		calls := res.Choices[c].Message.ToolCalls
 		for i := range calls {
 			if inv, ok := chatToolInvocation(res.ID, &calls[i]); ok {
+				if reason := res.Choices[c].FinishReason; reason != nil {
+					inv.Status = chatToolCallStatus(*reason)
+				}
 				out = append(out, inv)
 			}
 		}
@@ -148,9 +165,20 @@ func ToolInvocationsFromChat(res *DiffractLLMChatCompletionResponse) []ToolInvoc
 }
 
 // ChatToolInvocationCollector builds invocations from stream deltas; the name comes in a call's first delta.
+// A call is incomplete until Finish sees its choice end, so a stream that breaks leaves it incomplete.
 type ChatToolInvocationCollector struct {
 	invocations []ToolInvocation
+	choices     []int       // the choice index of each invocation
 	index       map[int]int // choice index << 16 | tool call index -> position
+}
+
+// Finish sets the status of a choice's calls from its finish_reason.
+func (c *ChatToolInvocationCollector) Finish(choiceIndex int, reason FinishReason) {
+	for i, choice := range c.choices {
+		if choice == choiceIndex {
+			c.invocations[i].Status = chatToolCallStatus(reason)
+		}
+	}
 }
 
 func (c *ChatToolInvocationCollector) Add(responseID string, choiceIndex int, deltas []ToolCall) {
@@ -174,8 +202,10 @@ func (c *ChatToolInvocationCollector) Add(responseID string, choiceIndex int, de
 		if c.index == nil {
 			c.index = make(map[int]int)
 		}
+		inv.Status = ToolStatusIncomplete
 		c.index[key] = len(c.invocations)
 		c.invocations = append(c.invocations, inv)
+		c.choices = append(c.choices, choiceIndex)
 	}
 }
 

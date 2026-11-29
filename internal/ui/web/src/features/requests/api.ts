@@ -128,7 +128,23 @@ export interface RequestDetail {
   }
   pipeline?: Stage[]
   cost: { total_usd: number; lines?: CostLine[] }
+  tool_calls?: ToolCall[]
   payload_state: 'none' | 'ready' | 'truncated'
+}
+
+// One tool call the model made: metadata only, never its arguments or output.
+export interface ToolCall {
+  api: 'chat' | 'responses'
+  response_id?: string
+  item_id?: string
+  type: string // function, custom, web_search, mcp, ...
+  executor: 'client' | 'provider' | 'unknown'
+  name?: string
+  namespace?: string
+  server_label?: string
+  call_id?: string
+  container_id?: string
+  status?: string // completed, incomplete, in_progress, ...
 }
 
 // A request that is not stored (yet, or any more) is a 404 the page explains; retrying will not help.

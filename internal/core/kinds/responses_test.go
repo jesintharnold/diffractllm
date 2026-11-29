@@ -114,11 +114,32 @@ func TestChatToolInvocationCollector(t *testing.T) {
 
 	got := c.Invocations()
 	require.Len(t, got, 3, "the argument delta does not add a call; choice 1 is its own call")
+	assert.Equal(t, ToolStatusIncomplete, got[0].Status, "a call is incomplete until its choice finishes")
+
+	c.Finish(0, FinishToolCalls)
+	c.Finish(1, FinishLength)
+	got = c.Invocations()
 	assert.Equal(t, ToolInvocation{API: ToolAPIChat, ResponseID: "chatcmpl-1", Type: "function", Executor: ToolExecutorClient,
-		Name: "get_weather", CallID: "call_0", Status: "completed"}, got[0])
+		Name: "get_weather", CallID: "call_0", Status: ToolStatusCompleted}, got[0])
 	assert.Equal(t, "custom", got[1].Type)
 	assert.Equal(t, "grep", got[1].Name)
+	assert.Equal(t, ToolStatusCompleted, got[1].Status, "Finish sets every call of its choice")
+	assert.Equal(t, ToolStatusIncomplete, got[2].Status, "a choice cut by the token limit has partial arguments")
 
 	var none ChatToolInvocationCollector
 	assert.Nil(t, none.Invocations())
+}
+
+// A non-stream choice cut by the token limit carries partial tool-call arguments.
+func TestToolInvocationsFromChatStatusFollowsTheFinishReason(t *testing.T) {
+	name, id := "get_weather", "call_0"
+	length, tools := FinishLength, FinishToolCalls
+	res := &DiffractLLMChatCompletionResponse{ChatResponseEnvelope: ChatResponseEnvelope{ID: "chatcmpl-1"}, Choices: []ChatResponseChoice{
+		{FinishReason: &tools, Message: DiffractLLMChatMessage{ToolCalls: []ToolCall{{ID: &id, Function: &ToolFunctionCall{Name: &name}}}}},
+		{FinishReason: &length, Message: DiffractLLMChatMessage{ToolCalls: []ToolCall{{ID: &id, Function: &ToolFunctionCall{Name: &name}}}}},
+	}}
+	got := ToolInvocationsFromChat(res)
+	require.Len(t, got, 2)
+	assert.Equal(t, ToolStatusCompleted, got[0].Status)
+	assert.Equal(t, ToolStatusIncomplete, got[1].Status)
 }

@@ -188,3 +188,49 @@ func TestNonStreamClientCancelDuringBodyIsACancel(t *testing.T) {
 	assert.Equal(t, errs.CodeClientCancelled, derr.Code)
 	assert.Equal(t, errs.StatusClientClosedRequest, derr.StatusCode)
 }
+
+// OpenAI allows tool_choice as "none" | "auto" | "required" or an object; the provider must get the same form.
+func TestToolChoiceReachesTheUpstreamInTheFormTheClientSent(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{`"auto"`, `"auto"`},
+		{`"none"`, `"none"`},
+		{`"required"`, `"required"`},
+		{`{"type":"function","function":{"name":"get_weather"}}`, `{"type":"function","function":{"name":"get_weather"}}`},
+	} {
+		ir := toIR(t, `{"model":"gpt-4o","messages":[],"tool_choice":`+tc.in+`}`)
+		body, derr := BuildChatCompletionPayload(ir, "gpt-4o", false)
+		require.Nil(t, derr)
+		var sent map[string]any
+		require.NoError(t, sonic.Unmarshal(body, &sent))
+		got, err := sonic.Marshal(sent["tool_choice"])
+		require.NoError(t, err)
+		assert.JSONEq(t, tc.want, string(got), tc.in)
+	}
+
+	var r OpenAIChatCompletionRequest
+	assert.Error(t, sonic.Unmarshal([]byte(`{"model":"gpt-4o","messages":[],"tool_choice":"sometimes"}`), &r),
+		"OpenAI rejects any other string")
+}
+
+// Billing needs the usage chunk, so the provider always asks for it, without changing what the client asked.
+func TestStreamPayloadAsksForUsageWithoutChangingTheClientRequest(t *testing.T) {
+	for _, body := range []string{
+		`{"model":"gpt-4o","messages":[],"stream":true}`,
+		`{"model":"gpt-4o","messages":[],"stream":true,"stream_options":{}}`,
+	} {
+		ir := toIR(t, body)
+		payload, derr := BuildChatCompletionPayload(ir, "gpt-4o", true)
+		require.Nil(t, derr)
+		var sent struct {
+			StreamOptions struct {
+				IncludeUsage bool `json:"include_usage"`
+			} `json:"stream_options"`
+		}
+		require.NoError(t, sonic.Unmarshal(payload, &sent))
+		assert.True(t, sent.StreamOptions.IncludeUsage, body)
+		assert.False(t, ir.IncludeUsage(), "the client did not ask: %s", body)
+	}
+
+	ir := toIR(t, `{"model":"gpt-4o","messages":[],"stream":true,"stream_options":{"include_usage":true}}`)
+	assert.True(t, ir.IncludeUsage())
+}

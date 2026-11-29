@@ -508,3 +508,26 @@ func TestRequestSummaryFollowsTheRequestedBucketAndZone(t *testing.T) {
 	_, err = m.GetRequestSummaryByTime(ctx, t0, t0.Add(2*time.Hour), BucketView{Bucket: 90 * time.Second})
 	assert.ErrorIs(t, err, ErrInvalidQuery)
 }
+
+// The detail returns the tool calls the model made; a request with none has no tool_calls field.
+func TestRequestDetailReturnsToolCalls(t *testing.T) {
+	store := newTestStore(t)
+	calls := []kinds.ToolInvocation{
+		{API: kinds.ToolAPIChat, ResponseID: "chatcmpl-1", Type: "function", Executor: kinds.ToolExecutorClient,
+			Name: "get_weather", CallID: "call_1", Status: kinds.ToolStatusCompleted},
+		{API: kinds.ToolAPIChat, ResponseID: "chatcmpl-1", Type: "function", Executor: kinds.ToolExecutorClient,
+			Name: "get_time", CallID: "call_2", Status: kinds.ToolStatusIncomplete},
+	}
+	with := seedEvent("t1", 0, ResultOK, 200, time.Second, "openai")
+	with.LLM.ToolCalls = calls
+	without := seedEvent("t2", 0, ResultOK, 200, time.Second, "openai")
+	require.NoError(t, store.Write(context.Background(), []*MetricEvent{with, without}))
+
+	d, err := newTestEngine(store, 10).GetRequestDetailByID(context.Background(), "t1")
+	require.NoError(t, err)
+	assert.Equal(t, calls, d.ToolCalls)
+
+	d, err = newTestEngine(store, 10).GetRequestDetailByID(context.Background(), "t2")
+	require.NoError(t, err)
+	assert.Empty(t, d.ToolCalls)
+}

@@ -155,11 +155,15 @@ func BuildChatCompletionPayload(req *kinds.DiffractLLMChatCompletionRequest, mod
 	wire := ToOpenAIChatCompletionRequest(req, model)
 	if stream {
 		wire.Stream = &stream
-		if wire.StreamOptions == nil {
-			wire.StreamOptions = &kinds.ChatStreamOptions{}
+		// Billing needs the usage chunk. A copy, so the client's request still says what the client asked
+		// for: the server forwards that chunk only when it did (DiffractLLMChatCompletionRequest.IncludeUsage).
+		var opts kinds.ChatStreamOptions
+		if wire.StreamOptions != nil {
+			opts = *wire.StreamOptions
 		}
 		t := true
-		wire.StreamOptions.IncludeUsage = &t
+		opts.IncludeUsage = &t
+		wire.StreamOptions = &opts
 	}
 
 	body, err := sonic.Marshal(wire)

@@ -20,6 +20,7 @@ import {
 } from '@/features/requests/detail/format'
 import { PayloadCard } from '@/features/requests/detail/payload'
 import { PipelineCard } from '@/features/requests/detail/pipeline'
+import { ToolCallsCard } from '@/features/requests/detail/tools'
 import { FactsCard } from '@/features/requests/detail/side'
 import { formatCount } from '@/lib/format'
 import { providerColor } from '@/lib/provider-colors'
@@ -240,6 +241,9 @@ export default function RequestPage() {
             </div>
             <div className="w-full max-w-[460px]">
               <CostCard detail={d} />
+            </div>
+            <div className="w-full max-w-[560px]">
+              <ToolCallsCard detail={d} />
             </div>
             {showPayload && (
               <div ref={payloadRef} className="scroll-mt-20">

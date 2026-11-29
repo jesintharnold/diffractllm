@@ -119,6 +119,9 @@ func (f *fakeOpenAI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"id":"resp_1","object":"response","deleted":true}`)
 	case strings.HasPrefix(r.URL.Path, "/v1/responses/"):
 		_, _ = io.WriteString(w, upstreamRetrieve)
+	case r.URL.Path == "/v1/chat/completions" && bytes.Contains(body, []byte(`"stream":true`)):
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, stream)
 	case r.URL.Path == "/v1/chat/completions":
 		_, _ = io.WriteString(w, upstreamChat)
 	default:

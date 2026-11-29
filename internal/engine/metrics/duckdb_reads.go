@@ -236,13 +236,14 @@ func (ds *DuckDBStore) GetRequestDetailByID(ctx context.Context, id string) (*Re
 		coalesce(routing_credential_name, ''), coalesce(routing_mode, ''),
 		coalesce(outcome_upstream_http_status, 0), coalesce(routing_attempts, 0),
 		cost_nano_usd, coalesce(timing_stages::VARCHAR, ''), coalesce(llm_pricing::VARCHAR, ''),
-		coalesce(usage_detail::VARCHAR, ''), coalesce(headers::VARCHAR, ''), payload_state
+		coalesce(usage_detail::VARCHAR, ''), coalesce(headers::VARCHAR, ''), payload_state,
+		coalesce(llm_tool_calls::VARCHAR, '')
 	FROM events WHERE id = $1`
 
 	var d RequestDetail
 	var e DetailError
 	var latencyUS, ttfbUS, ttftUS, nano int64
-	var stages, pricing, usage, headers string
+	var stages, pricing, usage, headers, toolCalls string
 	err := ds.db.QueryRowContext(ctx, q, id).Scan(
 		&d.ID, &d.RequestID, &d.StartedAt, &d.RequestKind, &d.Endpoint,
 		&d.Result, &d.HTTPStatus, &latencyUS, &ttfbUS, &ttftUS,
@@ -254,7 +255,7 @@ func (ds *DuckDBStore) GetRequestDetailByID(ctx context.Context, id string) (*Re
 		&d.Context.VirtualKeyID, &d.Context.ClientID, &d.Context.BudgetID,
 		&d.Context.Credential, &d.Context.RoutingMode,
 		&d.Upstream.HTTPStatus, &d.Upstream.Attempts,
-		&nano, &stages, &pricing, &usage, &headers, &d.PayloadState)
+		&nano, &stages, &pricing, &usage, &headers, &d.PayloadState, &toolCalls)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -280,6 +281,11 @@ func (ds *DuckDBStore) GetRequestDetailByID(ctx context.Context, id string) (*Re
 	if stages != "" {
 		if err := sonic.UnmarshalString(stages, &d.Pipeline); err != nil {
 			return nil, fmt.Errorf("request detail %s stages: %w", id, err)
+		}
+	}
+	if toolCalls != "" && toolCalls != "null" {
+		if err := sonic.UnmarshalString(toolCalls, &d.ToolCalls); err != nil {
+			return nil, fmt.Errorf("request detail %s tool calls: %w", id, err)
 		}
 	}
 	if pricing != "" && usage != "" {

@@ -3,6 +3,7 @@ package kinds
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 
 	"github.com/bytedance/sonic"
 
@@ -243,6 +244,40 @@ type ChatToolChoice struct {
 	AllowedTools *ChatToolChoiceAllowedTools `json:"allowed_tools,omitempty"`
 }
 
+// UnmarshalJSON accepts both forms OpenAI allows: a mode string ("none", "auto", "required") or the object.
+func (t *ChatToolChoice) UnmarshalJSON(b []byte) error {
+	b = bytes.TrimSpace(b)
+	if len(b) == 0 || bytes.Equal(b, []byte("null")) {
+		return nil
+	}
+	if b[0] == '"' {
+		var mode ChatToolChoiceType
+		if err := sonic.Unmarshal(b, &mode); err != nil {
+			return err
+		}
+		if !mode.isMode() {
+			return fmt.Errorf("tool_choice %q is not none, auto or required", mode)
+		}
+		*t = ChatToolChoice{Type: mode}
+		return nil
+	}
+	type object ChatToolChoice // drops this method, so no recursion
+	return sonic.Unmarshal(b, (*object)(t))
+}
+
+// MarshalJSON writes a bare mode back as the string form: providers reject {"type":"auto"}.
+func (t ChatToolChoice) MarshalJSON() ([]byte, error) {
+	if t.Type.isMode() && t.Function == nil && t.Custom == nil && t.AllowedTools == nil {
+		return sonic.Marshal(string(t.Type))
+	}
+	type object ChatToolChoice
+	return sonic.Marshal(object(t))
+}
+
+func (m ChatToolChoiceType) isMode() bool {
+	return m == ToolChoiceNone || m == ToolChoiceAuto || m == ToolChoiceRequired
+}
+
 type ChatToolFunction struct {
 	Name        string          `json:"name"`
 	Description *string         `json:"description,omitempty"`
@@ -332,6 +367,13 @@ type DiffractLLMChatCompletionRequest struct {
 
 func (r *DiffractLLMChatCompletionRequest) IsStreaming() bool {
 	return r.Parameters != nil && r.Parameters.Stream != nil && *r.Parameters.Stream
+}
+
+// IncludeUsage reports whether the client asked for a stream's final usage chunk (stream_options.include_usage).
+// The gateway always asks the provider for it, for billing; the client gets it only when it asked.
+func (r *DiffractLLMChatCompletionRequest) IncludeUsage() bool {
+	p := r.Parameters
+	return p != nil && p.StreamOptions != nil && p.StreamOptions.IncludeUsage != nil && *p.StreamOptions.IncludeUsage
 }
 
 type ChatLogProb struct {

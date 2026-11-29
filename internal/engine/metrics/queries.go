@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"diffractllm/internal/catalog"
+	"diffractllm/internal/core/kinds"
 )
 
 var (
@@ -86,6 +87,9 @@ type RequestDetail struct {
 	Upstream DetailUpstream `json:"upstream"`
 	Pipeline []EventStage   `json:"pipeline,omitempty"`
 	Cost     DetailCost     `json:"cost"`
+
+	// ToolCalls are the calls the model made: name, call id, status. Never their arguments or output.
+	ToolCalls []kinds.ToolInvocation `json:"tool_calls,omitempty"`
 
 	PayloadState string `json:"payload_state"` // none | ready | truncated: whether /payload has bodies
 }
