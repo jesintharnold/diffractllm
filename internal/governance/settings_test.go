@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	config "diffractllm/configs"
+	"diffractllm/internal/config"
 	"diffractllm/internal/settings"
 )
 
@@ -87,7 +87,7 @@ func TestSavedGovernanceSettingsApplyAtTheNextStart(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 30*time.Second, restarted.config.vkeySyncInterval)
 	assert.Equal(t, 10*time.Second, restarted.config.usageFlushInterval, "untouched fields still follow yaml")
-	assert.Equal(t, 5000, restarted.UsageBuffer.maxCapacity)
+	assert.Equal(t, 5000, restarted.UsageBuffer.Capacity())
 }
 
 func TestResetGovernanceSettingsDropsEveryOverride(t *testing.T) {

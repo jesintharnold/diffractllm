@@ -1,12 +1,14 @@
-package openaiprovider
+package openai
 
-import "diffractllm/internal/core"
+import (
+	"diffractllm/internal/core/kinds"
+)
 
 type OpenAIChatCompletionRequest struct {
-	Model     string                        `json:"model"`
-	Messages  []core.DiffractLLMChatMessage `json:"messages"`
-	MaxTokens *int                          `json:"max_tokens,omitempty"`
-	core.DiffractLLMChatParameters
+	Model     string                         `json:"model"`
+	Messages  []kinds.DiffractLLMChatMessage `json:"messages"`
+	MaxTokens *int                           `json:"max_tokens,omitempty"`
+	kinds.DiffractLLMChatParameters
 }
 
 func (r *OpenAIChatCompletionRequest) IsStreaming() bool {
@@ -38,11 +40,11 @@ type OpenAIChatCompletionUsage struct {
 }
 
 type OpenAIChatCompletionResponse struct {
-	core.DiffractLLMChatCompletionResponse
+	kinds.DiffractLLMChatCompletionResponse
 	Usage *OpenAIChatCompletionUsage `json:"usage,omitempty"`
 }
 
 type OpenAIChatCompletionStreamResponse struct {
-	core.DiffractLLMChatCompletionStreamResponse
+	kinds.DiffractLLMChatCompletionStreamResponse
 	Usage *OpenAIChatCompletionUsage `json:"usage,omitempty"`
 }

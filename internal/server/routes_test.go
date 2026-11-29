@@ -6,21 +6,22 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	config "diffractllm/configs"
-	"diffractllm/internal/core"
-	"diffractllm/internal/observability/logging"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+
+	"diffractllm/internal/config"
+	"diffractllm/internal/core/hooks"
+	"diffractllm/internal/core/reqctx"
+	"diffractllm/internal/logging"
 )
 
 // The OpenAI dialect lives under /openai: base_url <host>/openai/v1 and <host>/openai both work; bare /v1 stays free.
 func TestOpenAIRoutesStayUnderTheOpenAIPrefix(t *testing.T) {
 	ds := &DiffractLLMServer{
 		logger: zap.NewNop(), config: &config.ServerConfig{MaxBodySize: 1024},
-		governance: syncedGovernance(t), CtxPool: core.NewDiffractLLMContextPool(),
-		HookEngine: core.NewHookEngine(logging.For("hooks")),
+		governance: syncedGovernance(t), CtxPool: reqctx.NewDiffractLLMContextPool(),
+		HookEngine: hooks.NewHookEngine(logging.For("hooks")),
 	}
 	h, err := ds.routeHandlers()
 	require.NoError(t, err)

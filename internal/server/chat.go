@@ -1,24 +1,29 @@
 package server
 
 import (
-	"diffractllm/internal/core"
-	"diffractllm/internal/providers"
 	"net/http"
 
 	"go.uber.org/zap"
+
+	"diffractllm/internal/catalog"
+	"diffractllm/internal/core/errs"
+	"diffractllm/internal/core/kinds"
+	"diffractllm/internal/core/reqctx"
+	"diffractllm/internal/credential"
+	"diffractllm/internal/providers"
 )
 
-const statusClientClosed = core.StatusClientClosedRequest
+const statusClientClosed = errs.StatusClientClosedRequest
 
 func (ds *DiffractLLMServer) chatCompletion(
-	rctx *core.DiffractLLMContext, desc *providers.RouteDescriptor,
-	providerInstance providers.Provider, cred *core.Credential,
-	pricing *core.Pricing, req *core.DiffractLLMChatCompletionRequest) {
+	rctx *reqctx.DiffractLLMContext, desc *providers.RouteDescriptor,
+	providerInstance providers.Provider, cred *credential.Credential,
+	pricing *catalog.Pricing, req *kinds.DiffractLLMChatCompletionRequest) {
 
 	if req.IsStreaming() {
 
 		if _, ok := rctx.Writer.(http.Flusher); !ok {
-			writeErr(rctx, desc, core.NewInternalError("server-handler", "client does not support streaming", nil))
+			writeErr(rctx, desc, errs.NewInternalError("server-handler", "client does not support streaming", nil))
 			return
 		}
 
@@ -38,7 +43,7 @@ func (ds *DiffractLLMServer) chatCompletion(
 
 		ctx := rctx.Context()
 
-		var invocations core.ChatToolInvocationCollector
+		var invocations kinds.ChatToolInvocationCollector
 		defer func() { rctx.ToolInvocations = invocations.Invocations() }()
 
 		for chunk := range streamResCh {
@@ -56,7 +61,7 @@ func (ds *DiffractLLMServer) chatCompletion(
 				continue
 			}
 
-			if chunk.Type == core.StreamEventError {
+			if chunk.Type == kinds.StreamEventError {
 				event, payload := desc.FromDiffractError(chunk.Error)
 				writeSSE(rctx, event, payload)
 				rctx.Error = chunk.Error
@@ -81,7 +86,7 @@ func (ds *DiffractLLMServer) chatCompletion(
 			}
 
 			if rctx.StreamChunks == 0 {
-				rctx.Mark(core.StageFirstToken)
+				rctx.Mark(reqctx.StageFirstToken)
 			}
 			rctx.StreamChunks++
 
@@ -123,7 +128,7 @@ func (ds *DiffractLLMServer) chatCompletion(
 		}
 
 		rctx.Usage = upstreamRes.Usage
-		rctx.ToolInvocations = core.ToolInvocationsFromChat(upstreamRes)
+		rctx.ToolInvocations = kinds.ToolInvocationsFromChat(upstreamRes)
 		ds.price(rctx, pricing)
 		rctx.ResponseStatus = http.StatusOK
 		writeJSON(rctx, http.StatusOK, desc.FromDiffract(upstreamRes))
@@ -131,7 +136,7 @@ func (ds *DiffractLLMServer) chatCompletion(
 	}
 }
 
-func awaitStreamEnd(ch <-chan *core.DiffractLLMChatCompletionStreamResponse) {
+func awaitStreamEnd(ch <-chan *kinds.DiffractLLMChatCompletionStreamResponse) {
 	for range ch {
 	}
 }

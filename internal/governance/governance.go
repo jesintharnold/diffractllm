@@ -2,16 +2,19 @@ package governance
 
 import (
 	"context"
-	"diffractllm/internal/core"
-	"diffractllm/internal/dbstore"
-	"diffractllm/internal/observability/logging"
-	"diffractllm/internal/worker"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
+
+	"diffractllm/internal/governance/budget"
+	"diffractllm/internal/governance/usage"
+	"diffractllm/internal/governance/vkey"
+	"diffractllm/internal/logging"
+	"diffractllm/internal/storage/sqlstore"
+	"diffractllm/internal/worker"
 )
 
 const (
@@ -31,25 +34,25 @@ type jobsIntervalconfig struct {
 }
 
 type Governance struct {
-	Store         *dbstore.Store
-	KeyCache      *VirtualkeyCache
-	BudgetCache   *BudgetCache
-	UsageBuffer   *UsageBuffer
+	Store         *sqlstore.Store
+	KeyCache      *vkey.VirtualkeyCache
+	BudgetCache   *budget.BudgetCache
+	UsageBuffer   *usage.UsageBuffer
 	logger        *zap.Logger
 	workers       *worker.Group
 	config        jobsIntervalconfig
 	logUnreadable map[string]struct{} // keys already reported; only the sync job touches it
 }
 
-func NewGovernance(store *dbstore.Store, running Settings) (*Governance, error) {
+func NewGovernance(store *sqlstore.Store, running Settings) (*Governance, error) {
 	if err := running.Validate(); err != nil {
 		return nil, fmt.Errorf("governance settings: %w", err)
 	}
 	logger := logging.For("governance")
 
-	keyCache := &VirtualkeyCache{}
-	budgetCache := &BudgetCache{logger: logger}
-	usageBuffer := NewUsageBuffer(int(running.UsageBufferSize))
+	keyCache := &vkey.VirtualkeyCache{}
+	budgetCache := budget.NewBudgetCache(logger)
+	usageBuffer := usage.NewUsageBuffer(int(running.UsageBufferSize))
 	g := &Governance{
 		Store:         store,
 		KeyCache:      keyCache,
@@ -156,7 +159,7 @@ func (g *Governance) syncVirtualKey() (loaded, skipped int, err error) {
 		g.logUnreadableKey(id, logErrCannotDecrypt)
 	}
 
-	tempVkey := make([]*core.VirtualKey, 0, len(rows))
+	tempVkey := make([]*vkey.VirtualKey, 0, len(rows))
 	for i := range rows {
 		virtualKey, err := rows[i].ToCore()
 		if err == nil {
@@ -189,7 +192,7 @@ func (g *Governance) logUnreadableKey(id string, err error) {
 	g.logger.Error("virtual key unreadable, skipped", zap.String("virtual_key_id", id), zap.Error(err))
 }
 
-func (g *Governance) logForgetReadableKeys(loaded []*core.VirtualKey) {
+func (g *Governance) logForgetReadableKeys(loaded []*vkey.VirtualKey) {
 	for _, vk := range loaded {
 		delete(g.logUnreadable, vk.ID)
 	}
@@ -200,7 +203,7 @@ func (g *Governance) syncBudget() (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("sync budget : %w", err)
 	}
-	tempBudget := make([]*core.Budget, 0, len(db_budget))
+	tempBudget := make([]*budget.Budget, 0, len(db_budget))
 	for i := range db_budget {
 		tempBudget = append(tempBudget, db_budget[i].ToCore())
 	}
@@ -214,9 +217,9 @@ func (g *Governance) flushUsageHistory() (int, error) {
 	if len(records) == 0 {
 		return 0, nil
 	}
-	storeRecords := make([]dbstore.StoreUsageRecord, len(records))
+	storeRecords := make([]sqlstore.StoreUsageRecord, len(records))
 	for index, record := range records {
-		storeRecords[index] = dbstore.StoreUsageRecord{
+		storeRecords[index] = sqlstore.StoreUsageRecord{
 			ID:             uuid.Must(uuid.NewV7()).String(),
 			ClientID:       record.ClientID,
 			BudgetID:       record.BudgetID,
@@ -247,7 +250,7 @@ func (g *Governance) flushBudgetUsage() (int64, error) {
 	var flushed int64
 	var errs []error
 	g.BudgetCache.BudgetMap.Range(func(key, value any) bool {
-		b := value.(*Budget)
+		b := value.(*budget.BudgetCounter)
 		cfg := b.Config.Load()
 		if cfg == nil {
 			return true
@@ -276,9 +279,9 @@ func (g *Governance) trackBudgetWindow() (int64, error) {
 	var rolled int64
 	var errs []error
 	g.BudgetCache.BudgetMap.Range(func(key, value any) bool {
-		b := value.(*Budget)
+		b := value.(*budget.BudgetCounter)
 		cfg := b.Config.Load()
-		target := budgetResetTarget(cfg, now)
+		target := budget.ResetTarget(cfg, now)
 		if target == nil {
 			return true
 		}

@@ -1,6 +1,8 @@
 package gateway
 
-import "testing"
+import (
+	"testing"
+)
 
 // server.Shutdown races httpServer.Shutdown(ctx) against StreamGrace. If the
 // ctx deadline lands first, cancelBase never runs: open streams are severed at

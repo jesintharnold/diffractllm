@@ -11,25 +11,26 @@ import (
 	"syscall"
 	"time"
 
-	config "diffractllm/configs"
+	"go.uber.org/zap"
+
 	"diffractllm/internal/buildinfo"
-	"diffractllm/internal/core"
-	"diffractllm/internal/dataplane"
-	"diffractllm/internal/dbstore"
+	"diffractllm/internal/catalog"
+	"diffractllm/internal/config"
+	"diffractllm/internal/core/kinds"
+	"diffractllm/internal/engine/metrics"
+	"diffractllm/internal/engine/providerplane"
+	"diffractllm/internal/engine/selection"
 	"diffractllm/internal/governance"
-	metricsengine "diffractllm/internal/metrics-engine"
-	"diffractllm/internal/modelcatalog"
+	"diffractllm/internal/logging"
 	"diffractllm/internal/observability"
-	"diffractllm/internal/observability/logging"
-	"diffractllm/internal/providerplane"
 	"diffractllm/internal/providers"
-	azureprovider "diffractllm/internal/providers/azure"
-	openaiprovider "diffractllm/internal/providers/openai"
+	"diffractllm/internal/providers/azure"
+	"diffractllm/internal/providers/openai"
 	"diffractllm/internal/server"
 	"diffractllm/internal/settings"
+	"diffractllm/internal/storage/sqlstore"
+	"diffractllm/internal/transport"
 	"diffractllm/internal/worker"
-
-	"go.uber.org/zap"
 )
 
 const (
@@ -51,12 +52,12 @@ type Gateway interface {
 type gatewayImpl struct {
 	cfg        *config.GatewayConfig
 	logger     *zap.Logger
-	source     *dbstore.DBSource
+	source     *sqlstore.DBSource
 	governance *governance.Governance
-	catalog    *modelcatalog.ModelCatalog
-	metrics    *metricsengine.MetricsEngine
+	catalog    *catalog.ModelCatalog
+	metrics    *metrics.MetricsEngine
 	modelplane *providerplane.ProviderPlane
-	dataplane  *dataplane.SelectionEngine
+	dataplane  *selection.SelectionEngine
 	server     *server.DiffractLLMServer
 	stopChan   chan struct{}
 	isRunning  bool
@@ -90,7 +91,7 @@ func (gw *gatewayImpl) Initialize() error {
 	gw.logger.Info("starting", zap.String("version", buildinfo.Version),
 		zap.String("log_level", cfg.Observability.LogLevel), zap.String("log_format", cfg.Observability.LogFormat))
 
-	source, err := dbstore.NewDBSource()
+	source, err := sqlstore.NewDBSource()
 	if err != nil {
 		return fmt.Errorf("db source: %w", err)
 	}
@@ -119,7 +120,7 @@ func (gw *gatewayImpl) Initialize() error {
 		return err
 	}
 
-	gw.catalog = modelcatalog.NewModelCatalog(store, *cfg.ModelCatalog)
+	gw.catalog = catalog.NewModelCatalog(store, *cfg.ModelCatalog)
 	gov, err := governance.NewGovernance(store, govSettings.Running())
 	if err != nil {
 		return fmt.Errorf("governance: %w", err)
@@ -127,12 +128,12 @@ func (gw *gatewayImpl) Initialize() error {
 	gw.governance = gov
 
 	gw.modelplane = providerplane.NewProviderPlane(credentials)
-	gw.dataplane = dataplane.NewSelectionEngine(gw.modelplane)
+	gw.dataplane = selection.NewSelectionEngine(gw.modelplane)
 
 	registry := providers.NewProviderInstance()
-	transport := dataplane.NewTransport(cfg.Upstream, upstreamMap(upstreams))
-	registry.Register(openaiprovider.New(transport))
-	registry.Register(azureprovider.New(transport))
+	transport := transport.NewTransport(cfg.Upstream, upstreamMap(upstreams))
+	registry.Register(openai.New(transport))
+	registry.Register(azure.New(transport))
 
 	gw.logger.Info("providers ready", zap.Any("providers", registry.Providers()),
 		zap.Int("upstreams", len(upstreams)), zap.Int("credentials", len(credentials)))
@@ -143,12 +144,12 @@ func (gw *gatewayImpl) Initialize() error {
 	gw.server.SetSettings(reg)
 
 	if mc := cfg.MetricsEngine; mc != nil && mc.Enabled {
-		events := metricsengine.NewDuckDBStore(context.Background())
+		events := metrics.NewDuckDBStore(context.Background())
 		if err := events.Init(mc.DSN, context.Background()); err != nil {
 			return fmt.Errorf("metrics store %q: %w", mc.DSN, err)
 		}
-		gw.metrics = metricsengine.NewMetricsEngine(events, mc)
-		if err := metricsengine.RegisterHooks(gw.server.HookEngine, gw.metrics); err != nil {
+		gw.metrics = metrics.NewMetricsEngine(events, mc)
+		if err := metrics.RegisterHooks(gw.server.HookEngine, gw.metrics); err != nil {
 			return fmt.Errorf("metrics hooks: %w", err)
 		}
 		gw.server.SetMetrics(gw.metrics)
@@ -156,8 +157,8 @@ func (gw *gatewayImpl) Initialize() error {
 	return nil
 }
 
-func upstreamMap(upstreams []*core.Upstream) map[core.Provider]*core.Upstream {
-	out := make(map[core.Provider]*core.Upstream, len(upstreams))
+func upstreamMap(upstreams []*transport.Upstream) map[kinds.Provider]*transport.Upstream {
+	out := make(map[kinds.Provider]*transport.Upstream, len(upstreams))
 	for _, u := range upstreams {
 		if u != nil {
 			out[u.Provider] = u

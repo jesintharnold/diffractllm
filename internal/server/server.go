@@ -2,17 +2,6 @@ package server
 
 import (
 	"context"
-	config "diffractllm/configs"
-	"diffractllm/internal/core"
-	"diffractllm/internal/dataplane"
-	"diffractllm/internal/dbstore"
-	"diffractllm/internal/governance"
-	metricsengine "diffractllm/internal/metrics-engine"
-	"diffractllm/internal/modelcatalog"
-	"diffractllm/internal/observability/logging"
-	"diffractllm/internal/providerplane"
-	"diffractllm/internal/providers"
-	"diffractllm/internal/settings"
 	"fmt"
 	"net"
 	"net/http"
@@ -21,13 +10,28 @@ import (
 	"time"
 
 	"go.uber.org/zap"
+
+	"diffractllm/internal/catalog"
+	"diffractllm/internal/config"
+	"diffractllm/internal/core/hooks"
+	"diffractllm/internal/core/reqctx"
+	"diffractllm/internal/engine/metrics"
+	"diffractllm/internal/engine/providerplane"
+	"diffractllm/internal/engine/selection"
+	"diffractllm/internal/governance"
+	govhooks "diffractllm/internal/governance/hooks"
+	"diffractllm/internal/logging"
+	"diffractllm/internal/providers"
+	"diffractllm/internal/settings"
+	"diffractllm/internal/storage/sqlstore"
+	"diffractllm/internal/transport"
 )
 
 type DiffractLLMServer struct {
 	httpServer *http.Server
 	logger     *zap.Logger
 
-	CtxPool *core.DiffractLLMContextPool
+	CtxPool *reqctx.DiffractLLMContextPool
 
 	isReady   atomic.Bool
 	config    *config.ServerConfig
@@ -37,16 +41,16 @@ type DiffractLLMServer struct {
 	baseCtx    context.Context
 	cancelBase context.CancelFunc
 
-	HookEngine       *core.HookEngine
+	HookEngine       *hooks.HookEngine
 	governance       *governance.Governance
-	selectionEngine  *dataplane.SelectionEngine
+	selectionEngine  *selection.SelectionEngine
 	CredentialPlane  *providerplane.ProviderPlane
-	ModelCatalog     *modelcatalog.ModelCatalog
+	ModelCatalog     *catalog.ModelCatalog
 	ProviderRegistry *providers.ProviderInstance
-	Transport        *dataplane.DiffractLLMTransport
+	Transport        *transport.DiffractLLMTransport
 
-	dbStore *dbstore.Store
-	metrics *metricsengine.MetricsEngine
+	dbStore *sqlstore.Store
+	metrics *metrics.MetricsEngine
 
 	logWarnedUnpriced sync.Map // models already warned about; the operator chose $0 on purpose
 
@@ -57,13 +61,13 @@ func (ds *DiffractLLMServer) SetSettings(r *settings.Registry) { ds.settings = r
 
 const readTimeout = 60 * time.Second
 
-func NewDiffractLLMServer(config *config.ServerConfig, gov *governance.Governance, selectionEngine *dataplane.SelectionEngine, credentialPlane *providerplane.ProviderPlane, catalog *modelcatalog.ModelCatalog,
-	registry *providers.ProviderInstance, transport *dataplane.DiffractLLMTransport, store *dbstore.Store) *DiffractLLMServer {
-	hookEngine := core.NewHookEngine(logging.For("hooks"))
-	governance.RegisterHooks(hookEngine, gov, catalog)
+func NewDiffractLLMServer(config *config.ServerConfig, gov *governance.Governance, selectionEngine *selection.SelectionEngine, credentialPlane *providerplane.ProviderPlane, catalog *catalog.ModelCatalog,
+	registry *providers.ProviderInstance, transport *transport.DiffractLLMTransport, store *sqlstore.Store) *DiffractLLMServer {
+	hookEngine := hooks.NewHookEngine(logging.For("hooks"))
+	govhooks.RegisterHooks(hookEngine, gov, catalog)
 	return &DiffractLLMServer{
 		logger:           logging.For("server"),
-		CtxPool:          core.NewDiffractLLMContextPool(),
+		CtxPool:          reqctx.NewDiffractLLMContextPool(),
 		config:           config,
 		serveErr:         make(chan error, 1),
 		HookEngine:       hookEngine,

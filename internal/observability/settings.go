@@ -1,6 +1,3 @@
-// Package observability holds the console-editable observability settings: what the request log
-// keeps, how long, and how verbose the gateway's own log is. server.yaml has the defaults
-// (metrics_engine and observability sections); what the console saves overrides them from the next start.
 package observability
 
 import (
@@ -9,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	config "diffractllm/configs"
-	"diffractllm/internal/observability/logging"
+	"diffractllm/internal/config"
+	"diffractllm/internal/logging"
 	"diffractllm/internal/settings"
 )
 
@@ -71,7 +68,6 @@ func Register(reg *settings.Registry, cfg *config.GatewayConfig) (*settings.Hand
 	logging.SetLevel(running.LogLevel)
 	return h, nil
 }
-
 
 func FromConfig(cfg *config.GatewayConfig) (Settings, error) {
 	m := cfg.MetricsEngine

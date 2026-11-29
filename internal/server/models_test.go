@@ -11,29 +11,31 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
-	config "diffractllm/configs"
-	"diffractllm/internal/core"
+	"diffractllm/internal/catalog"
+	"diffractllm/internal/config"
+	"diffractllm/internal/core/hooks"
+	"diffractllm/internal/core/kinds"
+	"diffractllm/internal/core/reqctx"
 	"diffractllm/internal/governance"
-	"diffractllm/internal/modelcatalog"
-	"diffractllm/internal/providers"
-	openaiprovider "diffractllm/internal/providers/openai"
+	"diffractllm/internal/governance/vkey"
+	"diffractllm/internal/providers/openai"
 )
 
 func TestModels(t *testing.T) {
 	gateway, key := modelsGateway(t, nil)
 
 	t.Run("served types", func(t *testing.T) {
-		assert.True(t, providers.ServesModelType(core.ModelTypeChat))
-		assert.False(t, providers.ServesModelType(core.ModelTypeEmbedding))
-		assert.False(t, providers.ServesModelType(core.ModelTypeUnknown))
-		assert.True(t, (&modelcatalog.ModelCatalog{}).LastSyncAt().IsZero())
+		assert.True(t, openai.ServesModelType(kinds.ModelTypeChat))
+		assert.False(t, openai.ServesModelType(kinds.ModelTypeEmbedding))
+		assert.False(t, openai.ServesModelType(kinds.ModelTypeUnknown))
+		assert.True(t, (&catalog.ModelCatalog{}).LastSyncAt().IsZero())
 	})
 
 	t.Run("list", func(t *testing.T) {
 		for _, path := range []string{"/openai/v1/models", "/openai/models", "/openai/v1/models?provider=openai"} {
 			code, body := modelsGet(t, gateway, path, key)
 			require.Equal(t, http.StatusOK, code, path)
-			var list openaiprovider.OpenAIModelList
+			var list openai.OpenAIModelList
 			require.NoError(t, sonic.Unmarshal(body, &list))
 			assert.Equal(t, "list", list.Object)
 			require.NotEmpty(t, list.Data, path)
@@ -50,9 +52,9 @@ func TestModels(t *testing.T) {
 		for _, path := range []string{"/openai/v1/models/openai/gpt-4o", "/openai/models/openai/gpt-4o", "/openai/v1/models/openai%2Fgpt-4o"} {
 			code, body := modelsGet(t, gateway, path, key)
 			require.Equal(t, http.StatusOK, code, path)
-			var m openaiprovider.OpenAIModel
+			var m openai.OpenAIModel
 			require.NoError(t, sonic.Unmarshal(body, &m))
-			assert.Equal(t, openaiprovider.OpenAIModel{ID: "openai/gpt-4o", Object: "model", Created: m.Created, OwnedBy: "openai"}, m)
+			assert.Equal(t, openai.OpenAIModel{ID: "openai/gpt-4o", Object: "model", Created: m.Created, OwnedBy: "openai"}, m)
 			assert.Positive(t, m.Created)
 		}
 	})
@@ -98,18 +100,18 @@ func modelsGateway(t *testing.T, blocked []string) (*httptest.Server, string) {
 	t.Helper()
 	g, err := governance.NewGovernance(testStore(t), governance.DefaultSettings())
 	require.NoError(t, err)
-	apikey, _, _, err := core.GenerateVirtualKey()
+	apikey, _, _, err := vkey.GenerateVirtualKey()
 	require.NoError(t, err)
-	compiled, err := core.CompileProviderConfigs(core.VKDirect, []core.ProviderConfig{
-		{Provider: core.ProviderOpenAI, AllowedModels: []string{"*"}, BlockedModels: blocked},
+	compiled, err := vkey.CompileProviderConfigs(vkey.VKDirect, []vkey.ProviderConfig{
+		{Provider: kinds.ProviderOpenAI, AllowedModels: []string{"*"}, BlockedModels: blocked},
 	})
 	require.NoError(t, err)
-	g.KeyCache.LoadVirtualKeys([]*core.VirtualKey{{ID: "vk-models", Key: apikey, IsActive: true, ProviderConfigs: compiled}})
+	g.KeyCache.LoadVirtualKeys([]*vkey.VirtualKey{{ID: "vk-models", Key: apikey, IsActive: true, ProviderConfigs: compiled}})
 
 	ds := &DiffractLLMServer{
 		logger: zap.NewNop(), config: &config.ServerConfig{MaxBodySize: 1024},
-		governance: g, CtxPool: core.NewDiffractLLMContextPool(),
-		HookEngine: core.NewHookEngine(zap.NewNop()), ModelCatalog: loadedCatalog(t),
+		governance: g, CtxPool: reqctx.NewDiffractLLMContextPool(),
+		HookEngine: hooks.NewHookEngine(zap.NewNop()), ModelCatalog: loadedCatalog(t),
 	}
 	h, err := ds.routeHandlers()
 	require.NoError(t, err)

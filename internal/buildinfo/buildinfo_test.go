@@ -1,6 +1,8 @@
 package buildinfo
 
-import "testing"
+import (
+	"testing"
+)
 
 func TestGetReportsStampedValues(t *testing.T) {
 	defer func(v, l string) { Version, License = v, l }(Version, License)

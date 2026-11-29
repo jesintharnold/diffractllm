@@ -1,44 +1,49 @@
 package server
 
 import (
-	"diffractllm/internal/core"
-	"diffractllm/internal/providers"
 	"net/http"
 
 	"go.uber.org/zap"
+
+	"diffractllm/internal/catalog"
+	"diffractllm/internal/core/errs"
+	"diffractllm/internal/core/kinds"
+	"diffractllm/internal/core/reqctx"
+	"diffractllm/internal/credential"
+	"diffractllm/internal/providers"
 )
 
 // responses serves every Responses endpoint as a passthrough: the client gets the provider's bytes, and usage and
 // tool calls are read on the way for billing and audit. A provider without the Responses interfaces gets a 400 (D7);
 // the chat fallback for those providers plugs in here later.
 func (ds *DiffractLLMServer) responses(
-	rctx *core.DiffractLLMContext, desc *providers.RouteDescriptor,
-	providerInstance providers.Provider, cred *core.Credential,
-	pricing *core.Pricing, dfRequest any) {
+	rctx *reqctx.DiffractLLMContext, desc *providers.RouteDescriptor,
+	providerInstance providers.Provider, cred *credential.Credential,
+	pricing *catalog.Pricing, dfRequest any) {
 
 	rp, served := providerInstance.(providers.ResponsesProvider)
 	lp, stored := providerInstance.(providers.ResponsesLifecycleProvider)
-	_, isObject := dfRequest.(*core.DiffractLLMResponsesObjectRequest)
+	_, isObject := dfRequest.(*kinds.DiffractLLMResponsesObjectRequest)
 	if (isObject && !stored) || (!isObject && !served) {
 		writeErr(rctx, desc, providers.NewUnsupportedEndpoint(rctx.RequestKind, providerInstance.ProviderName()))
 		return
 	}
 
 	var res any
-	var err *core.DiffractLLMError
+	var err *errs.DiffractLLMError
 	switch req := dfRequest.(type) {
-	case *core.DiffractLLMResponsesObjectRequest:
+	case *kinds.DiffractLLMResponsesObjectRequest:
 		switch rctx.RequestKind {
-		case core.ResponsesDeleteRequest:
+		case kinds.ResponsesDeleteRequest:
 			res, err = lp.ResponsesDelete(rctx, req, cred)
-		case core.ResponsesInputItemsRequest:
+		case kinds.ResponsesInputItemsRequest:
 			res, err = lp.ResponsesInputItems(rctx, req, cred)
 		default:
 			res, err = lp.ResponsesRetrieve(rctx, req, cred)
 		}
 
-	case *core.DiffractLLMResponsesModelRequest:
-		if rctx.RequestKind == core.ResponsesInputTokensRequest {
+	case *kinds.DiffractLLMResponsesModelRequest:
+		if rctx.RequestKind == kinds.ResponsesInputTokensRequest {
 			res, err = rp.ResponsesInputTokens(rctx, req, cred)
 			break
 		}
@@ -48,11 +53,11 @@ func (ds *DiffractLLMServer) responses(
 		}
 		res, err = compacted, cerr
 
-	case *core.DiffractLLMResponsesRequest:
+	case *kinds.DiffractLLMResponsesRequest:
 		if !req.IsStreaming() {
 			created, cerr := rp.Responses(rctx, req, cred)
 			if cerr == nil {
-				rctx.ToolInvocations = core.ToolInvocationsFromItems(created.ID, created.Output)
+				rctx.ToolInvocations = kinds.ToolInvocationsFromItems(created.ID, created.Output)
 				rctx.Usage = created.Usage
 				rctx.Usage.AddToolUsage(created.ToolUsage, rctx.ToolInvocations, req.Tools)
 			}
@@ -61,7 +66,7 @@ func (ds *DiffractLLMServer) responses(
 		}
 
 		if _, ok := rctx.Writer.(http.Flusher); !ok {
-			writeErr(rctx, desc, core.NewInternalError("server-handler", "client does not support streaming", nil))
+			writeErr(rctx, desc, errs.NewInternalError("server-handler", "client does not support streaming", nil))
 			return
 		}
 		events, serr := rp.ResponsesStream(rctx, req, cred)
@@ -95,14 +100,14 @@ func (ds *DiffractLLMServer) responses(
 					rctx.Usage = r.Usage
 				}
 			}
-			if inv, ok := core.ToolInvocationFromItem(responseID, ev.Item); ok {
+			if inv, ok := kinds.ToolInvocationFromItem(responseID, ev.Item); ok {
 				rctx.RecordToolInvocation(inv) // output_item.added, then .done for the same call
 			}
 
 			var werr error
 			if len(ev.Raw) > 0 {
 				if rctx.StreamChunks == 0 {
-					rctx.Mark(core.StageFirstToken)
+					rctx.Mark(reqctx.StageFirstToken)
 				}
 				rctx.StreamChunks++
 				event, payload := desc.FromDiffractStream(ev)
@@ -121,7 +126,7 @@ func (ds *DiffractLLMServer) responses(
 			}
 			// A terminal or error event ends the stream; usage comes only with the terminal event.
 			if ev.Type.IsTerminal() && ev.Response != nil {
-				rctx.StreamFinishReason = core.FinishReason(ev.Response.Status)
+				rctx.StreamFinishReason = kinds.FinishReason(ev.Response.Status)
 				rctx.Usage.AddToolUsage(ev.Response.ToolUsage, rctx.ToolInvocations, req.Tools)
 			}
 			if ev.Error != nil {
@@ -153,7 +158,7 @@ func (ds *DiffractLLMServer) responses(
 	rctx.RequestCompleted = true
 }
 
-func awaitResponsesStreamEnd(ch <-chan *core.DiffractLLMResponsesStreamResponse) {
+func awaitResponsesStreamEnd(ch <-chan *kinds.DiffractLLMResponsesStreamResponse) {
 	for range ch {
 	}
 }

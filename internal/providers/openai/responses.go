@@ -1,12 +1,9 @@
-package openaiprovider
+package openai
 
 import (
 	"bufio"
 	"bytes"
 	"context"
-	"diffractllm/internal/core"
-	"diffractllm/internal/dataplane"
-	"diffractllm/internal/observability/logging"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +14,12 @@ import (
 	"github.com/bytedance/sonic"
 	"github.com/bytedance/sonic/ast"
 	"go.uber.org/zap"
+
+	"diffractllm/internal/core/errs"
+	"diffractllm/internal/core/kinds"
+	"diffractllm/internal/core/reqctx"
+	"diffractllm/internal/logging"
+	transportpkg "diffractllm/internal/transport"
 )
 
 type openAIResponsesInputTokensDetails struct {
@@ -68,22 +71,22 @@ type OpenAIResponsesResponse struct {
 
 const pinRequired = "previous_response_id, conversation and encrypted input items need this header, set to the id of the credential that created them"
 
-// ToDMResponsesRequest returns the IR, or a *core.DiffractLLMError for a request this gateway cannot serve yet.
-func ToDMResponsesRequest(req *core.DiffractLLMResponsesRequest, rctx *core.DiffractLLMContext) any {
+// ToDMResponsesRequest returns the IR, or a *errs.DiffractLLMError for a request this gateway cannot serve yet.
+func ToDMResponsesRequest(req *kinds.DiffractLLMResponsesRequest, rctx *reqctx.DiffractLLMContext) any {
 	if req.IsBackground() {
-		return core.NewInvalidParameter("background", "background responses are not supported yet")
+		return errs.NewInvalidParameter("background", "background responses are not supported yet")
 	}
 	if rctx.RequestedCredentialID == "" && req.HasStoredState(rctx.BodyBytes) {
-		return core.NewInvalidParameter(core.HeaderCredentialID, pinRequired)
+		return errs.NewInvalidParameter(reqctx.HeaderCredentialID, pinRequired)
 	}
 	rctx.RequestedModel = req.Model
 	req.Raw = rctx.BodyBytes
 	return req
 }
 
-func ToDMResponsesModelRequest(req *core.DiffractLLMResponsesModelRequest, rctx *core.DiffractLLMContext) any {
+func ToDMResponsesModelRequest(req *kinds.DiffractLLMResponsesModelRequest, rctx *reqctx.DiffractLLMContext) any {
 	if rctx.RequestedCredentialID == "" && req.HasStoredState(rctx.BodyBytes) {
-		return core.NewInvalidParameter(core.HeaderCredentialID, pinRequired)
+		return errs.NewInvalidParameter(reqctx.HeaderCredentialID, pinRequired)
 	}
 	rctx.RequestedModel = req.Model
 	req.Raw = rctx.BodyBytes
@@ -91,25 +94,25 @@ func ToDMResponsesModelRequest(req *core.DiffractLLMResponsesModelRequest, rctx 
 }
 
 // ToDMResponsesObjectRequest reads the response id and the query. The pin is checked by selection.
-func ToDMResponsesObjectRequest(rctx *core.DiffractLLMContext) any {
+func ToDMResponsesObjectRequest(rctx *reqctx.DiffractLLMContext) any {
 	query, err := url.ParseQuery(rctx.Request.URL.RawQuery)
 	if err != nil {
-		return core.NewInvalidParameter("query", "the query string is not valid")
+		return errs.NewInvalidParameter("query", "the query string is not valid")
 	}
 	if query.Get("stream") == "true" {
-		return core.NewInvalidParameter("stream", "streaming a stored response is not supported yet")
+		return errs.NewInvalidParameter("stream", "streaming a stored response is not supported yet")
 	}
-	return &core.DiffractLLMResponsesObjectRequest{
+	return &kinds.DiffractLLMResponsesObjectRequest{
 		ResponseID: rctx.Request.PathValue("response_id"),
 		RawQuery:   rctx.Request.URL.RawQuery,
 	}
 }
 
-func (u *OpenAIResponsesUsage) ToDMResponsesUsage() *core.Usage {
+func (u *OpenAIResponsesUsage) ToDMResponsesUsage() *kinds.Usage {
 	if u == nil {
 		return nil
 	}
-	out := &core.Usage{InputTokens: u.InputTokens, OutputTokens: u.OutputTokens, TotalTokens: u.TotalTokens}
+	out := &kinds.Usage{InputTokens: u.InputTokens, OutputTokens: u.OutputTokens, TotalTokens: u.TotalTokens}
 	if d := u.InputTokensDetails; d != nil {
 		out.CachedInputTokens, out.CacheCreationTokens = d.CachedTokens, d.CacheWriteTokens
 	}
@@ -122,35 +125,35 @@ func (u *OpenAIResponsesUsage) ToDMResponsesUsage() *core.Usage {
 	return out
 }
 
-func (t *OpenAIResponsesToolUsage) ToDMResponsesToolUsage() *core.ResponsesToolUsage {
+func (t *OpenAIResponsesToolUsage) ToDMResponsesToolUsage() *kinds.ResponsesToolUsage {
 	if t == nil {
 		return nil
 	}
-	out := &core.ResponsesToolUsage{ImageGen: t.ImageGen.ToDMResponsesUsage()}
+	out := &kinds.ResponsesToolUsage{ImageGen: t.ImageGen.ToDMResponsesUsage()}
 	if t.WebSearch != nil {
 		out.WebSearchRequests = t.WebSearch.NumRequests
 	}
 	return out
 }
 
-func (h *OpenAIResponsesItemHeader) ToDMResponsesItem() core.ResponsesItem {
-	item := core.ResponsesItem{Type: h.Type, ID: h.ID, Status: h.Status}
-	if normalized, ok := core.ResponsesToolCallType(h.Type); ok {
-		item.ToolCall = &core.ResponsesToolCallItem{
+func (h *OpenAIResponsesItemHeader) ToDMResponsesItem() kinds.ResponsesItem {
+	item := kinds.ResponsesItem{Type: h.Type, ID: h.ID, Status: h.Status}
+	if normalized, ok := kinds.ResponsesToolCallType(h.Type); ok {
+		item.ToolCall = &kinds.ResponsesToolCallItem{
 			CallID: h.CallID, Name: h.Name, Namespace: h.Namespace, ServerLabel: h.ServerLabel, ContainerID: h.ContainerID,
-			Executor: core.ResponsesToolExecutor(normalized, h.Execution, h.Environment),
+			Executor: kinds.ResponsesToolExecutor(normalized, h.Execution, h.Environment),
 		}
 	}
 	return item
 }
 
-func (r *OpenAIResponsesResponse) ToDMResponsesResponse() *core.DiffractLLMResponsesResponse {
-	out := &core.DiffractLLMResponsesResponse{
-		ID: r.ID, Model: r.Model, Status: core.ResponsesStatus(r.Status),
+func (r *OpenAIResponsesResponse) ToDMResponsesResponse() *kinds.DiffractLLMResponsesResponse {
+	out := &kinds.DiffractLLMResponsesResponse{
+		ID: r.ID, Model: r.Model, Status: kinds.ResponsesStatus(r.Status),
 		Usage: r.Usage.ToDMResponsesUsage(), ToolUsage: r.ToolUsage.ToDMResponsesToolUsage(),
 	}
 	if len(r.Output) > 0 {
-		out.Output = make([]core.ResponsesItem, len(r.Output))
+		out.Output = make([]kinds.ResponsesItem, len(r.Output))
 		for i := range r.Output {
 			out.Output[i] = r.Output[i].ToDMResponsesItem()
 		}
@@ -159,11 +162,11 @@ func (r *OpenAIResponsesResponse) ToDMResponsesResponse() *core.DiffractLLMRespo
 }
 
 // parseResponsesResponse never fails: a body the IR cannot read loses only its usage and tool calls (D14).
-func parseResponsesResponse(body []byte) *core.DiffractLLMResponsesResponse {
+func parseResponsesResponse(body []byte) *kinds.DiffractLLMResponsesResponse {
 	var wire OpenAIResponsesResponse
 	if err := sonic.Unmarshal(body, &wire); err != nil {
 		logging.For("openai").Warn("responses body not readable; usage and tool calls skipped", zap.Error(err))
-		return &core.DiffractLLMResponsesResponse{Raw: body}
+		return &kinds.DiffractLLMResponsesResponse{Raw: body}
 	}
 	out := wire.ToDMResponsesResponse()
 	out.Raw = body
@@ -171,38 +174,38 @@ func parseResponsesResponse(body []byte) *core.DiffractLLMResponsesResponse {
 }
 
 // BuildResponsesPayload replaces only the top-level model; every other value keeps its bytes.
-func BuildResponsesPayload(raw []byte, model string) ([]byte, *core.DiffractLLMError) {
+func BuildResponsesPayload(raw []byte, model string) ([]byte, *errs.DiffractLLMError) {
 	if len(raw) == 0 {
-		return nil, core.NewInvalidRequestBody("responses request body is empty", nil)
+		return nil, errs.NewInvalidRequestBody("responses request body is empty", nil)
 	}
 	root, err := sonic.Get(raw)
 	if err != nil {
-		return nil, core.NewInvalidRequestBody("parsing responses request", err)
+		return nil, errs.NewInvalidRequestBody("parsing responses request", err)
 	}
 	if current, err := root.Get("model").StrictString(); err == nil && current == model {
 		return raw, nil
 	}
 	if _, err := root.Set("model", ast.NewString(model)); err != nil {
-		return nil, core.NewInvalidRequestBody("setting upstream model", err)
+		return nil, errs.NewInvalidRequestBody("setting upstream model", err)
 	}
 	body, err := root.MarshalJSON()
 	if err != nil {
-		return nil, core.NewInternalError("openai", "marshalling responses request", err)
+		return nil, errs.NewInternalError("openai", "marshalling responses request", err)
 	}
 	return body, nil
 }
 
 type ResponsesCallConfig struct {
-	Provider core.Provider
+	Provider kinds.Provider
 	Method   string
 	URL      string
 	Headers  map[string]string
 	Body     []byte
 }
 
-func callResponsesUpstream(rctx *core.DiffractLLMContext, transport *dataplane.DiffractLLMTransport, cfg *ResponsesCallConfig) ([]byte, *core.DiffractLLMError) {
-	safeURL := core.SanitizeBackendURL(cfg.URL)
-	result, derr := transport.ServeHTTP(rctx, &dataplane.DiffractLLMTransportRequest{
+func callResponsesUpstream(rctx *reqctx.DiffractLLMContext, transport *transportpkg.DiffractLLMTransport, cfg *ResponsesCallConfig) ([]byte, *errs.DiffractLLMError) {
+	safeURL := transportpkg.SanitizeBackendURL(cfg.URL)
+	result, derr := transport.ServeHTTP(rctx, &transportpkg.DiffractLLMTransportRequest{
 		Method: cfg.Method, URL: cfg.URL, Body: cfg.Body, Headers: cfg.Headers,
 	})
 	if derr != nil {
@@ -212,12 +215,12 @@ func callResponsesUpstream(rctx *core.DiffractLLMContext, transport *dataplane.D
 	result.Body.Close()
 	if err != nil {
 		if errors.Is(rctx.Context().Err(), context.Canceled) {
-			return nil, core.NewClientCancelled("upstream response")
+			return nil, errs.NewClientCancelled("upstream response")
 		}
 		if errors.Is(err, context.DeadlineExceeded) {
-			return nil, core.NewUpstreamTimeout(string(cfg.Provider), safeURL, err)
+			return nil, errs.NewUpstreamTimeout(string(cfg.Provider), safeURL, err)
 		}
-		return nil, core.NewUpstreamError(string(cfg.Provider), safeURL, http.StatusBadGateway, "reading response", err)
+		return nil, errs.NewUpstreamError(string(cfg.Provider), safeURL, http.StatusBadGateway, "reading response", err)
 	}
 	if result.Status != http.StatusOK {
 		return nil, ParseError(cfg.Provider, safeURL, result.Status, respBody)
@@ -225,7 +228,7 @@ func callResponsesUpstream(rctx *core.DiffractLLMContext, transport *dataplane.D
 	return respBody, nil
 }
 
-func HandleResponses(rctx *core.DiffractLLMContext, transport *dataplane.DiffractLLMTransport, cfg *ResponsesCallConfig) (*core.DiffractLLMResponsesResponse, *core.DiffractLLMError) {
+func HandleResponses(rctx *reqctx.DiffractLLMContext, transport *transportpkg.DiffractLLMTransport, cfg *ResponsesCallConfig) (*kinds.DiffractLLMResponsesResponse, *errs.DiffractLLMError) {
 	body, derr := callResponsesUpstream(rctx, transport, cfg)
 	if derr != nil {
 		return nil, derr
@@ -233,21 +236,21 @@ func HandleResponses(rctx *core.DiffractLLMContext, transport *dataplane.Diffrac
 	return parseResponsesResponse(body), nil
 }
 
-func HandleResponsesPassthrough(rctx *core.DiffractLLMContext, transport *dataplane.DiffractLLMTransport, cfg *ResponsesCallConfig) (*core.DiffractLLMResponsesPassthrough, *core.DiffractLLMError) {
+func HandleResponsesPassthrough(rctx *reqctx.DiffractLLMContext, transport *transportpkg.DiffractLLMTransport, cfg *ResponsesCallConfig) (*kinds.DiffractLLMResponsesPassthrough, *errs.DiffractLLMError) {
 	body, derr := callResponsesUpstream(rctx, transport, cfg)
 	if derr != nil {
 		return nil, derr
 	}
-	return &core.DiffractLLMResponsesPassthrough{Raw: body}, nil
+	return &kinds.DiffractLLMResponsesPassthrough{Raw: body}, nil
 }
 
 // HandleResponsesCompact reads only usage: the compacted output is history and is skipped by sonic.
-func HandleResponsesCompact(rctx *core.DiffractLLMContext, transport *dataplane.DiffractLLMTransport, cfg *ResponsesCallConfig) (*core.DiffractLLMResponsesCompactResponse, *core.DiffractLLMError) {
+func HandleResponsesCompact(rctx *reqctx.DiffractLLMContext, transport *transportpkg.DiffractLLMTransport, cfg *ResponsesCallConfig) (*kinds.DiffractLLMResponsesCompactResponse, *errs.DiffractLLMError) {
 	body, derr := callResponsesUpstream(rctx, transport, cfg)
 	if derr != nil {
 		return nil, derr
 	}
-	out := &core.DiffractLLMResponsesCompactResponse{Raw: body}
+	out := &kinds.DiffractLLMResponsesCompactResponse{Raw: body}
 	var wire struct {
 		Usage *OpenAIResponsesUsage `json:"usage"`
 	}
@@ -300,7 +303,7 @@ type OpenAIResponsesStreamErrorFrame struct {
 	Param   *string `json:"param"`
 }
 
-func ToOpenAIResponsesStreamError(e *core.DiffractLLMError) *OpenAIResponsesStreamErrorFrame {
+func ToOpenAIResponsesStreamError(e *errs.DiffractLLMError) *OpenAIResponsesStreamErrorFrame {
 	if e == nil {
 		return nil
 	}
@@ -308,12 +311,12 @@ func ToOpenAIResponsesStreamError(e *core.DiffractLLMError) *OpenAIResponsesStre
 	if e.ProviderErrorCode != "" {
 		code = e.ProviderErrorCode
 	}
-	return &OpenAIResponsesStreamErrorFrame{Type: string(core.ResponsesStreamEventError), Code: code, Message: e.Message, Param: e.Parameter}
+	return &OpenAIResponsesStreamErrorFrame{Type: string(kinds.ResponsesStreamEventError), Code: code, Message: e.Message, Param: e.Parameter}
 }
 
-func HandleResponsesStream(rctx *core.DiffractLLMContext, transport *dataplane.DiffractLLMTransport, cfg *ResponsesCallConfig) (<-chan *core.DiffractLLMResponsesStreamResponse, *core.DiffractLLMError) {
-	safeURL := core.SanitizeBackendURL(cfg.URL)
-	result, derr := transport.ServeHTTP(rctx, &dataplane.DiffractLLMTransportRequest{
+func HandleResponsesStream(rctx *reqctx.DiffractLLMContext, transport *transportpkg.DiffractLLMTransport, cfg *ResponsesCallConfig) (<-chan *kinds.DiffractLLMResponsesStreamResponse, *errs.DiffractLLMError) {
+	safeURL := transportpkg.SanitizeBackendURL(cfg.URL)
+	result, derr := transport.ServeHTTP(rctx, &transportpkg.DiffractLLMTransportRequest{
 		Method: cfg.Method, URL: cfg.URL, Body: cfg.Body, Headers: cfg.Headers, IsStreaming: true,
 	})
 	if derr != nil {
@@ -322,17 +325,17 @@ func HandleResponsesStream(rctx *core.DiffractLLMContext, transport *dataplane.D
 	if result.Status != http.StatusOK {
 		respBody, err := readProviderErrorBody(result.Body)
 		if err != nil {
-			return nil, core.NewUpstreamError(string(cfg.Provider), safeURL, result.Status, "reading streaming error response", err)
+			return nil, errs.NewUpstreamError(string(cfg.Provider), safeURL, result.Status, "reading streaming error response", err)
 		}
 		return nil, ParseError(cfg.Provider, safeURL, result.Status, respBody)
 	}
 
-	out := make(chan *core.DiffractLLMResponsesStreamResponse, 256)
+	out := make(chan *kinds.DiffractLLMResponsesStreamResponse, 256)
 	go func() {
 		ended := pumpResponsesStream(rctx, cfg.Provider, safeURL, result.Body, out)
 		// rctx may be back in the pool now; touch only the body.
 		if ended {
-			dataplane.DrainStream(result.Body)
+			transportpkg.DrainStream(result.Body)
 		}
 		result.Body.Close()
 	}()
@@ -340,11 +343,11 @@ func HandleResponsesStream(rctx *core.DiffractLLMContext, transport *dataplane.D
 }
 
 // pumpResponsesStream parses SSE frames into out and closes it; true means upstream ended the stream itself.
-func pumpResponsesStream(rctx *core.DiffractLLMContext, provider core.Provider, safeURL string, body io.Reader,
-	out chan<- *core.DiffractLLMResponsesStreamResponse) bool {
+func pumpResponsesStream(rctx *reqctx.DiffractLLMContext, provider kinds.Provider, safeURL string, body io.Reader,
+	out chan<- *kinds.DiffractLLMResponsesStreamResponse) bool {
 	defer close(out)
 
-	send := func(ev *core.DiffractLLMResponsesStreamResponse) bool {
+	send := func(ev *kinds.DiffractLLMResponsesStreamResponse) bool {
 		select {
 		case out <- ev:
 			return true
@@ -352,7 +355,7 @@ func pumpResponsesStream(rctx *core.DiffractLLMContext, provider core.Provider, 
 			return false
 		}
 	}
-	emitError := func(err *core.DiffractLLMError) { send(&core.DiffractLLMResponsesStreamResponse{Error: err}) }
+	emitError := func(err *errs.DiffractLLMError) { send(&kinds.DiffractLLMResponsesStreamResponse{Error: err}) }
 	dispatch := func(event string, data []byte) (done, ended bool) {
 		ev := parseResponsesFrame(provider, safeURL, event, data)
 		if !send(ev) {
@@ -388,7 +391,7 @@ func pumpResponsesStream(rctx *core.DiffractLLMContext, provider core.Provider, 
 			event = string(value)
 		case "data":
 			if len(data)+len(value)+1 > maxResponsesFrameBytes {
-				emitError(core.NewUpstreamError(string(provider), safeURL, http.StatusBadGateway,
+				emitError(errs.NewUpstreamError(string(provider), safeURL, http.StatusBadGateway,
 					fmt.Sprintf("SSE frame exceeds %d bytes", maxResponsesFrameBytes), nil))
 				return false
 			}
@@ -408,14 +411,14 @@ func pumpResponsesStream(rctx *core.DiffractLLMContext, provider core.Provider, 
 	}
 	switch err := sc.Err(); {
 	case errors.Is(err, bufio.ErrTooLong):
-		emitError(core.NewUpstreamError(string(provider), safeURL, http.StatusBadGateway,
+		emitError(errs.NewUpstreamError(string(provider), safeURL, http.StatusBadGateway,
 			fmt.Sprintf("SSE frame exceeds %d bytes", maxResponsesFrameBytes), err))
-	case errors.Is(err, dataplane.ErrStreamIdle):
-		emitError(core.NewUpstreamTimeout(string(provider), safeURL, err))
+	case errors.Is(err, transportpkg.ErrStreamIdle):
+		emitError(errs.NewUpstreamTimeout(string(provider), safeURL, err))
 	case err != nil:
-		emitError(core.NewUpstreamUnavailable(string(provider), safeURL, err))
+		emitError(errs.NewUpstreamUnavailable(string(provider), safeURL, err))
 	default:
-		emitError(core.NewUpstreamUnavailable(string(provider), safeURL, errors.New("stream ended before a terminal event")))
+		emitError(errs.NewUpstreamUnavailable(string(provider), safeURL, errors.New("stream ended before a terminal event")))
 	}
 	return false
 }
@@ -434,7 +437,7 @@ func splitSSELine(line []byte) (field string, value []byte) {
 
 // parseResponsesFrame never fails: the client gets the frame as it came; a frame the IR cannot read loses
 // only its usage or tool call. Only created, output_item, terminal and error events are read.
-func parseResponsesFrame(provider core.Provider, safeURL, event string, data []byte) *core.DiffractLLMResponsesStreamResponse {
+func parseResponsesFrame(provider kinds.Provider, safeURL, event string, data []byte) *kinds.DiffractLLMResponsesStreamResponse {
 	raw := append([]byte(nil), data...) // the scanner reuses its buffer
 	skipped := func(err error) {
 		logging.For("openai").Warn("responses stream frame not readable; forwarded as is", zap.String("event", event), zap.Error(err))
@@ -444,11 +447,11 @@ func parseResponsesFrame(provider core.Provider, safeURL, event string, data []b
 			event, _ = node.String()
 		}
 	}
-	eventType := core.ResponsesStreamEventType(event)
-	ev := &core.DiffractLLMResponsesStreamResponse{Type: eventType, Raw: raw}
+	eventType := kinds.ResponsesStreamEventType(event)
+	ev := &kinds.DiffractLLMResponsesStreamResponse{Type: eventType, Raw: raw}
 
 	switch {
-	case eventType == core.ResponsesStreamEventOutputItemAdded, eventType == core.ResponsesStreamEventOutputItemDone:
+	case eventType == kinds.ResponsesStreamEventOutputItemAdded, eventType == kinds.ResponsesStreamEventOutputItemDone:
 		var wire openAIResponsesStreamItem
 		if err := sonic.Unmarshal(raw, &wire); err != nil || wire.Item == nil {
 			skipped(err)
@@ -457,22 +460,22 @@ func parseResponsesFrame(provider core.Provider, safeURL, event string, data []b
 		item := wire.Item.ToDMResponsesItem()
 		ev.Item = &item
 
-	case eventType == core.ResponsesStreamEventCreated, eventType.IsTerminal():
+	case eventType == kinds.ResponsesStreamEventCreated, eventType.IsTerminal():
 		var wire openAIResponsesStreamResponse
 		if err := sonic.Unmarshal(raw, &wire); err != nil {
 			skipped(err)
 		} else {
 			r := &wire.Response
-			ev.Response = &core.DiffractLLMResponsesResponse{
-				ID: r.ID, Model: r.Model, Status: core.ResponsesStatus(r.Status),
+			ev.Response = &kinds.DiffractLLMResponsesResponse{
+				ID: r.ID, Model: r.Model, Status: kinds.ResponsesStatus(r.Status),
 				Usage: r.Usage.ToDMResponsesUsage(), ToolUsage: r.ToolUsage.ToDMResponsesToolUsage(),
 			}
 		}
-		if eventType == core.ResponsesStreamEventFailed {
+		if eventType == kinds.ResponsesStreamEventFailed {
 			ev.Error = upstreamStreamError(provider, safeURL, wire.Response.Error, raw)
 		}
 
-	case eventType == core.ResponsesStreamEventError:
+	case eventType == kinds.ResponsesStreamEventError:
 		var wire openAIResponsesStreamError
 		if err := sonic.Unmarshal(raw, &wire); err != nil {
 			skipped(err)
@@ -488,8 +491,8 @@ func parseResponsesFrame(provider core.Provider, safeURL, event string, data []b
 	return ev
 }
 
-func upstreamStreamError(provider core.Provider, safeURL string, body *openAIResponsesErrorBody, raw []byte) *core.DiffractLLMError {
-	e := core.NewUpstreamError(string(provider), safeURL, http.StatusBadGateway, "error event in responses stream", nil)
+func upstreamStreamError(provider kinds.Provider, safeURL string, body *openAIResponsesErrorBody, raw []byte) *errs.DiffractLLMError {
+	e := errs.NewUpstreamError(string(provider), safeURL, http.StatusBadGateway, "error event in responses stream", nil)
 	e.ProviderErrorDetail = raw
 	if body == nil {
 		return e

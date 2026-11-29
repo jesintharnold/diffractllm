@@ -1,7 +1,6 @@
 package settings
 
 import (
-	"diffractllm/internal/observability/logging"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +10,8 @@ import (
 	"sync"
 
 	"go.uber.org/zap"
+
+	"diffractllm/internal/logging"
 )
 
 // Field is one editable setting of a settings struct S.

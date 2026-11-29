@@ -12,10 +12,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"diffractllm/internal/observability/logging"
-
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
+
+	"diffractllm/internal/logging"
 )
 
 const DrainTimeout = 10 * time.Second
@@ -321,7 +321,6 @@ func (g *Group) job(name string) (*Job, error) {
 	return j, nil
 }
 
-
 func (g *Group) Reschedule(name string, interval time.Duration) error {
 	if interval <= 0 {
 		return fmt.Errorf("worker %s: job %q needs a positive interval", g.name, name)
@@ -331,7 +330,7 @@ func (g *Group) Reschedule(name string, interval time.Duration) error {
 		return err
 	}
 	j.setInterval(interval)
-	for { 
+	for {
 		select {
 		case j.reschedule <- interval:
 			return nil

@@ -1,4 +1,4 @@
-package openaiprovider
+package openai
 
 import (
 	"context"
@@ -6,11 +6,12 @@ import (
 	"strings"
 	"testing"
 
-	"diffractllm/internal/core"
-
 	"github.com/bytedance/sonic"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"diffractllm/internal/core/kinds"
+	"diffractllm/internal/core/reqctx"
 )
 
 func TestBuildResponsesPayloadChangesOnlyTheModel(t *testing.T) {
@@ -42,42 +43,42 @@ func TestParseResponsesResponseNeverFails(t *testing.T) {
 	require.Len(t, res.Output, 2)
 	require.NotNil(t, res.Output[0].ToolCall)
 	assert.Equal(t, "docs", res.Output[0].ToolCall.ServerLabel)
-	assert.Equal(t, core.ToolExecutorProvider, res.Output[0].ToolCall.Executor)
+	assert.Equal(t, kinds.ToolExecutorProvider, res.Output[0].ToolCall.Executor)
 	assert.Nil(t, res.Output[1].ToolCall)
-	assert.Equal(t, &core.Usage{InputTokens: 3, OutputTokens: 2, TotalTokens: 5, CachedInputTokens: 1, CacheCreationTokens: 2, ReasoningTokens: 1}, res.Usage)
+	assert.Equal(t, &kinds.Usage{InputTokens: 3, OutputTokens: 2, TotalTokens: 5, CachedInputTokens: 1, CacheCreationTokens: 2, ReasoningTokens: 1}, res.Usage)
 }
 
 func TestParseResponsesFrame(t *testing.T) {
-	ev := parseResponsesFrame(core.ProviderOpenAI, "u", "response.output_text.delta", []byte(`{"type":"response.output_text.delta","delta":"x"}`))
+	ev := parseResponsesFrame(kinds.ProviderOpenAI, "u", "response.output_text.delta", []byte(`{"type":"response.output_text.delta","delta":"x"}`))
 	assert.Nil(t, ev.Item)
 	assert.Nil(t, ev.Response)
 	assert.Nil(t, ev.Error)
 
-	ev = parseResponsesFrame(core.ProviderOpenAI, "u", "", []byte(`{"type":"response.completed","response":{"id":"r","status":"completed","usage":{"input_tokens":1,"output_tokens":1},"tool_usage":{"web_search":{"num_requests":2}}}}`))
-	assert.Equal(t, core.ResponsesStreamEventCompleted, ev.Type, "no event: line: the type comes from the data")
+	ev = parseResponsesFrame(kinds.ProviderOpenAI, "u", "", []byte(`{"type":"response.completed","response":{"id":"r","status":"completed","usage":{"input_tokens":1,"output_tokens":1},"tool_usage":{"web_search":{"num_requests":2}}}}`))
+	assert.Equal(t, kinds.ResponsesStreamEventCompleted, ev.Type, "no event: line: the type comes from the data")
 	require.NotNil(t, ev.Response)
 	assert.Equal(t, int64(2), ev.Response.ToolUsage.WebSearchRequests)
 
-	ev = parseResponsesFrame(core.ProviderOpenAI, "u", "response.failed", []byte(`{"type":"response.failed","response":{"id":"r","status":"failed","error":{"code":"server_error","message":"boom"}}}`))
+	ev = parseResponsesFrame(kinds.ProviderOpenAI, "u", "response.failed", []byte(`{"type":"response.failed","response":{"id":"r","status":"failed","error":{"code":"server_error","message":"boom"}}}`))
 	require.NotNil(t, ev.Error)
 	assert.Equal(t, "server_error", ev.Error.ProviderErrorCode)
 	assert.Equal(t, "boom", ev.Error.Message)
 
-	ev = parseResponsesFrame(core.ProviderOpenAI, "u", "error", []byte(`{"type":"error","code":"rate_limit_exceeded","message":"slow down","param":null}`))
+	ev = parseResponsesFrame(kinds.ProviderOpenAI, "u", "error", []byte(`{"type":"error","code":"rate_limit_exceeded","message":"slow down","param":null}`))
 	require.NotNil(t, ev.Error)
 	assert.Equal(t, "rate_limit_exceeded", ev.Error.ProviderErrorCode)
 
-	ev = parseResponsesFrame(core.ProviderOpenAI, "u", "response.output_item.done", []byte(`{broken`))
+	ev = parseResponsesFrame(kinds.ProviderOpenAI, "u", "response.output_item.done", []byte(`{broken`))
 	assert.Nil(t, ev.Item, "a frame the IR cannot read is still forwarded")
 	assert.Equal(t, `{broken`, string(ev.Raw))
 }
 
 func TestPumpResponsesStreamEnds(t *testing.T) {
-	run := func(body string) []*core.DiffractLLMResponsesStreamResponse {
-		rc := core.NewDiffractLLMContextPool().Acquire(context.Background(), nil, nil)
-		out := make(chan *core.DiffractLLMResponsesStreamResponse, 16)
-		pumpResponsesStream(rc, core.ProviderOpenAI, "u", strings.NewReader(body), out)
-		var evs []*core.DiffractLLMResponsesStreamResponse
+	run := func(body string) []*kinds.DiffractLLMResponsesStreamResponse {
+		rc := reqctx.NewDiffractLLMContextPool().Acquire(context.Background(), nil, nil)
+		out := make(chan *kinds.DiffractLLMResponsesStreamResponse, 16)
+		pumpResponsesStream(rc, kinds.ProviderOpenAI, "u", strings.NewReader(body), out)
+		var evs []*kinds.DiffractLLMResponsesStreamResponse
 		for ev := range out {
 			evs = append(evs, ev)
 		}
@@ -86,7 +87,7 @@ func TestPumpResponsesStreamEnds(t *testing.T) {
 
 	evs := run("event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"r\"}}\n\n: keep-alive\n\nevent: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"r\",\"status\":\"completed\"}}\n\nevent: after\ndata: {}\n\n")
 	require.Len(t, evs, 2, "the terminal event ends the stream; nothing after it is read")
-	assert.Equal(t, core.ResponsesStreamEventCompleted, evs[1].Type)
+	assert.Equal(t, kinds.ResponsesStreamEventCompleted, evs[1].Type)
 
 	evs = run("event: response.created\ndata: {\"type\":\"response.created\"}\n\n")
 	require.Len(t, evs, 2)
@@ -128,6 +129,6 @@ func BenchmarkParseResponsesDeltaFrame(b *testing.B) {
 	data := []byte(`{"type":"response.output_text.delta","sequence_number":4,"item_id":"msg_1","output_index":0,"content_index":0,"delta":"Paris"}`)
 	b.ReportAllocs()
 	for b.Loop() {
-		_ = parseResponsesFrame(core.ProviderOpenAI, "u", "response.output_text.delta", data)
+		_ = parseResponsesFrame(kinds.ProviderOpenAI, "u", "response.output_text.delta", data)
 	}
 }

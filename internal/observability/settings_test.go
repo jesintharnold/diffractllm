@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap/zapcore"
 
-	config "diffractllm/configs"
-	"diffractllm/internal/observability/logging"
+	"diffractllm/internal/config"
+	"diffractllm/internal/logging"
 	"diffractllm/internal/settings"
 )
 

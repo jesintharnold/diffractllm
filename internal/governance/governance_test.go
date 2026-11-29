@@ -11,8 +11,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"diffractllm/internal/core"
-	"diffractllm/internal/dbstore"
+	"diffractllm/internal/core/kinds"
+	"diffractllm/internal/governance/budget"
+	"diffractllm/internal/governance/usage"
+	"diffractllm/internal/governance/vkey"
+	"diffractllm/internal/storage/sqlstore"
 	"diffractllm/internal/worker"
 )
 
@@ -30,11 +33,11 @@ func gptr[T any](v T) *T { return &v }
 
 // NewStore is a sync.Once singleton, so one database serves the whole test
 // binary. Each caller gets it empty except for the seeded provider rows.
-func testStore(t *testing.T) *dbstore.Store {
+func testStore(t *testing.T) *sqlstore.Store {
 	t.Helper()
 
 	path := filepath.Join(os.TempDir(), "diffractllm_governance_test.db")
-	store, err := dbstore.NewStore(path, strings.Repeat("g", 32))
+	store, err := sqlstore.NewStore(path, strings.Repeat("g", 32))
 	require.NoError(t, err)
 	require.NoError(t, store.Migrate())
 	require.NoError(t, store.Seed(false))
@@ -45,7 +48,7 @@ func testStore(t *testing.T) *dbstore.Store {
 	return store
 }
 
-func testGovernance(t *testing.T, store *dbstore.Store) *Governance {
+func testGovernance(t *testing.T, store *sqlstore.Store) *Governance {
 	t.Helper()
 	g, err := NewGovernance(store, DefaultSettings())
 	require.NoError(t, err)
@@ -53,9 +56,9 @@ func testGovernance(t *testing.T, store *dbstore.Store) *Governance {
 }
 
 // Inserts a budget row and returns its id.
-func seedBudget(t *testing.T, store *dbstore.Store, limit int64) string {
+func seedBudget(t *testing.T, store *sqlstore.Store, limit int64) string {
 	t.Helper()
-	row, err := store.CreateBudget(core.Budget{
+	row, err := store.CreateBudget(budget.Budget{
 		Name: "test-budget", BudgetLimit: limit, BudgetDuration: "1D",
 	})
 	require.NoError(t, err)
@@ -63,13 +66,13 @@ func seedBudget(t *testing.T, store *dbstore.Store, limit int64) string {
 }
 
 // Mints a virtual key row and returns its id and plaintext.
-func seedVirtualKey(t *testing.T, store *dbstore.Store, budgetID string) (string, string) {
+func seedVirtualKey(t *testing.T, store *sqlstore.Store, budgetID string) (string, string) {
 	t.Helper()
-	created, plaintext, err := store.CreateVirtualKeyTx(&core.VirtualKeyRequest{
+	created, plaintext, err := store.CreateVirtualKeyTx(&vkey.VirtualKeyRequest{
 		ClientID: gClient, BudgetID: budgetID,
-		Mode: gptr(core.VKDirect), LoadBalancer: gptr(core.LBRoundRobin),
-		ProviderConfigs: []core.ProviderConfig{
-			{Provider: core.ProviderOpenAI, AllowedModels: []string{"*"}},
+		Mode: gptr(vkey.VKDirect), LoadBalancer: gptr(vkey.LBRoundRobin),
+		ProviderConfigs: []vkey.ProviderConfig{
+			{Provider: kinds.ProviderOpenAI, AllowedModels: []string{"*"}},
 		},
 	})
 	require.NoError(t, err)
@@ -78,7 +81,7 @@ func seedVirtualKey(t *testing.T, store *dbstore.Store, budgetID string) (string
 }
 
 // Ages a cached budget's window so the next roll is due.
-func expireWindow(t *testing.T, budget *Budget) {
+func expireWindow(t *testing.T, budget *budget.BudgetCounter) {
 	t.Helper()
 	cfg := budget.Config.Load()
 	require.NotNil(t, cfg)
@@ -107,7 +110,7 @@ func TestNewGovernanceDefaults(t *testing.T) {
 	require.NotNil(t, g.KeyCache)
 	require.NotNil(t, g.BudgetCache)
 	require.NotNil(t, g.UsageBuffer)
-	assert.Equal(t, DefaultUsageBufferCapacity, g.UsageBuffer.maxCapacity)
+	assert.Equal(t, usage.DefaultUsageBufferCapacity, g.UsageBuffer.Capacity())
 
 	for _, interval := range []time.Duration{
 		g.config.vkeySyncInterval, g.config.budgetSyncInterval,
@@ -153,7 +156,7 @@ func TestSyncVirtualKeyEmptyTable(t *testing.T) {
 	loaded, _, err := g.syncVirtualKey()
 	require.NoError(t, err)
 	assert.Zero(t, loaded)
-	assert.NotNil(t, g.KeyCache.virtual.Load(), "an empty table still publishes a snapshot")
+	assert.True(t, g.KeyCache.Loaded(), "an empty table still publishes a snapshot")
 }
 
 // One unreadable key is skipped and counted; every other key still syncs, so a bad row can never
@@ -163,7 +166,7 @@ func TestSyncVirtualKeySkipsAnUnreadableRow(t *testing.T) {
 	goodBudget := seedBudget(t, store, 1_000_000)
 	_, good := seedVirtualKey(t, store, goodBudget)
 
-	otherBudget, err := store.CreateBudget(core.Budget{Name: "other-budget", BudgetLimit: 1_000_000, BudgetDuration: "1D"})
+	otherBudget, err := store.CreateBudget(budget.Budget{Name: "other-budget", BudgetLimit: 1_000_000, BudgetDuration: "1D"})
 	require.NoError(t, err)
 	badID, bad := seedVirtualKey(t, store, otherBudget.ID)
 
@@ -203,7 +206,7 @@ func TestSyncVirtualKeyFailsWhenNoRowIsUsable(t *testing.T) {
 	assert.NotNil(t, mustLookup(t, g, plaintext), "a failed sync must not clear the cache")
 }
 
-func mustLookup(t *testing.T, g *Governance, key string) *core.VirtualKey {
+func mustLookup(t *testing.T, g *Governance, key string) *vkey.VirtualKey {
 	t.Helper()
 	vk, found := g.KeyCache.LookupVkey(key)
 	require.True(t, found)
@@ -271,7 +274,7 @@ func TestFlushUsageHistoryWritesRows(t *testing.T) {
 	g := testGovernance(t, store)
 
 	now := time.Now().UTC()
-	g.UsageBuffer.Append(UsageRecord{
+	g.UsageBuffer.Append(usage.UsageRecord{
 		ClientID: gClient, BudgetID: budgetID, Backend: "openai",
 		ModelID: "gpt-4o-2024-08-06", ModelName: gModel,
 		InputTokens: 100, OutputTokens: 50,
@@ -284,7 +287,7 @@ func TestFlushUsageHistoryWritesRows(t *testing.T) {
 	assert.Equal(t, 1, written)
 	assert.Zero(t, g.UsageBuffer.Len(), "a successful flush empties the buffer")
 
-	var rows []dbstore.StoreUsageRecord
+	var rows []sqlstore.StoreUsageRecord
 	require.NoError(t, store.DB.Find(&rows).Error)
 	require.Len(t, rows, 1)
 
@@ -307,7 +310,7 @@ func TestFlushUsageHistoryReEnqueuesOnFailure(t *testing.T) {
 	g := testGovernance(t, store)
 
 	for i := range 3 {
-		g.UsageBuffer.Append(UsageRecord{
+		g.UsageBuffer.Append(usage.UsageRecord{
 			ClientID: gClient, BudgetID: "no-such-budget",
 			ModelName: gModel, Cost: int64(i + 1), RequestedAt: time.Now(),
 		})
@@ -324,7 +327,7 @@ func TestFlushUsageHistoryReEnqueuesOnFailure(t *testing.T) {
 
 	require.NoError(t, store.Migrate())
 	var count int64
-	require.NoError(t, store.DB.Model(&dbstore.StoreUsageRecord{}).Count(&count).Error)
+	require.NoError(t, store.DB.Model(&sqlstore.StoreUsageRecord{}).Count(&count).Error)
 	assert.Zero(t, count, "nothing was written")
 }
 
@@ -518,7 +521,7 @@ func TestRunNowRunsAJobAheadOfItsTimer(t *testing.T) {
 		_ = g.Shutdown(shutdownCtx)
 	}()
 
-	g.UsageBuffer.Append(UsageRecord{
+	g.UsageBuffer.Append(usage.UsageRecord{
 		ClientID: gClient, BudgetID: budgetID, Backend: "openai",
 		ModelName: gModel, InputTokens: 10, OutputTokens: 5,
 		Cost: 999, RequestedAt: time.Now().UTC(),
@@ -526,7 +529,7 @@ func TestRunNowRunsAJobAheadOfItsTimer(t *testing.T) {
 	require.NoError(t, g.RunNow(JobUsageFlush))
 
 	require.Eventually(t, func() bool {
-		var rows []dbstore.StoreUsageRecord
+		var rows []sqlstore.StoreUsageRecord
 		return store.DB.Find(&rows).Error == nil && len(rows) == 1
 	}, 5*time.Second, 20*time.Millisecond, "the flush must write the row before shutdown does")
 	assert.Zero(t, g.UsageBuffer.Len())
@@ -545,7 +548,7 @@ func TestShutdownDrainsTheUsageBuffer(t *testing.T) {
 	defer cancel()
 	require.NoError(t, g.Start(ctx))
 
-	g.UsageBuffer.Append(UsageRecord{
+	g.UsageBuffer.Append(usage.UsageRecord{
 		ClientID: gClient, BudgetID: budgetID, Backend: "openai",
 		ModelName: gModel, InputTokens: 10, OutputTokens: 5,
 		Cost: 999, RequestedAt: time.Now().UTC(),
@@ -558,7 +561,7 @@ func TestShutdownDrainsTheUsageBuffer(t *testing.T) {
 
 	assert.Zero(t, g.UsageBuffer.Len(), "RunAtStop must drain the buffer")
 
-	var rows []dbstore.StoreUsageRecord
+	var rows []sqlstore.StoreUsageRecord
 	require.NoError(t, store.DB.Find(&rows).Error)
 	require.Len(t, rows, 1)
 	assert.EqualValues(t, 999, rows[0].Cost)

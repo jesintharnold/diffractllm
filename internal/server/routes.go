@@ -1,20 +1,22 @@
 package server
 
 import (
-	"diffractllm/internal/core"
-	"diffractllm/internal/observability/logging"
-	"diffractllm/internal/providers"
 	"fmt"
 	"net/http"
 	"strings"
 
 	"github.com/gin-gonic/gin"
+
+	"diffractllm/internal/core/kinds"
+	"diffractllm/internal/logging"
+	"diffractllm/internal/providers"
+	"diffractllm/internal/providers/openai"
 )
 
 func (ds *DiffractLLMServer) routeHandlers() (http.Handler, error) {
 
 	descriptors := []providers.RouteDescriptor{}
-	descriptors = append(descriptors, providers.OpenAIDescriptors...)
+	descriptors = append(descriptors, openai.OpenAIDescriptors...)
 
 	// Router configs alone
 	gin.SetMode(gin.ReleaseMode)
@@ -28,7 +30,7 @@ func (ds *DiffractLLMServer) routeHandlers() (http.Handler, error) {
 	router.Use(RequestIDMiddleware(), AccessLogMiddleware(logging.For("http")), gin.CustomRecoveryWithWriter(nil, HandleRecovery(ds.logger)))
 
 	// Route Descriptors
-	groups := make(map[core.Provider]*gin.RouterGroup)
+	groups := make(map[kinds.Provider]*gin.RouterGroup)
 	for index := range descriptors {
 		if !descriptors[index].AddToRoute {
 			continue
@@ -48,7 +50,7 @@ func (ds *DiffractLLMServer) routeHandlers() (http.Handler, error) {
 			ds.GenericRequestHandler(ctx.Writer, ctx.Request, &descriptor)
 		}
 		sdkPath.Handle(descriptor.Method, descriptor.Path, handle)
-		if short, ok := strings.CutPrefix(descriptor.Path, "/v1"); ok && descriptor.SDK == core.ProviderOpenAI {
+		if short, ok := strings.CutPrefix(descriptor.Path, "/v1"); ok && descriptor.SDK == kinds.ProviderOpenAI {
 			sdkPath.Handle(descriptor.Method, short, handle)
 		}
 	}

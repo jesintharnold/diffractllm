@@ -5,7 +5,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-
 	"slices"
 	"strings"
 	"sync"
@@ -17,16 +16,24 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
-	config "diffractllm/configs"
-	"diffractllm/internal/core"
-	"diffractllm/internal/dataplane"
-	"diffractllm/internal/dbstore"
+	"diffractllm/internal/catalog"
+	"diffractllm/internal/config"
+	"diffractllm/internal/core/errs"
+	"diffractllm/internal/core/hooks"
+	"diffractllm/internal/core/kinds"
+	"diffractllm/internal/core/reqctx"
+	"diffractllm/internal/credential"
+	"diffractllm/internal/engine/providerplane"
+	"diffractllm/internal/engine/selection"
 	"diffractllm/internal/governance"
-	"diffractllm/internal/modelcatalog"
-	"diffractllm/internal/providerplane"
+	"diffractllm/internal/governance/budget"
+	govhooks "diffractllm/internal/governance/hooks"
+	"diffractllm/internal/governance/vkey"
 	"diffractllm/internal/providers"
-	azureprovider "diffractllm/internal/providers/azure"
-	openaiprovider "diffractllm/internal/providers/openai"
+	"diffractllm/internal/providers/azure"
+	"diffractllm/internal/providers/openai"
+	"diffractllm/internal/storage/sqlstore"
+	"diffractllm/internal/transport"
 )
 
 // The store is a process-wide singleton and other tests count its catalog rows, so gpt-4o is testFeed's row as
@@ -132,13 +139,13 @@ func (f *fakeOpenAI) setStream(s string) {
 }
 
 type captured struct {
-	kind       core.RequestKind
+	kind       kinds.RequestKind
 	status     int
 	cost       float64
-	usage      *core.Usage
-	pricing    *core.Pricing
-	tools      []core.ToolInvocation
-	errCode    core.ErrorCode
+	usage      *kinds.Usage
+	pricing    *catalog.Pricing
+	tools      []kinds.ToolInvocation
+	errCode    errs.ErrorCode
 	credential string
 }
 
@@ -147,7 +154,7 @@ type captureHook struct{ ch chan captured }
 
 func (h *captureHook) Name() string { return "capture" }
 
-func (h *captureHook) Execute(rctx *core.DiffractLLMContext) *core.DiffractLLMError {
+func (h *captureHook) Execute(rctx *reqctx.DiffractLLMContext) *errs.DiffractLLMError {
 	if h.ch == nil { // a benchmark: capture nothing, so its numbers are the gateway's alone
 		return nil
 	}
@@ -187,7 +194,7 @@ type responsesGateway struct {
 	up       *fakeOpenAI
 	hook     *captureHook
 	gov      *governance.Governance
-	catalog  *modelcatalog.ModelCatalog
+	catalog  *catalog.ModelCatalog
 	key      string
 	azureKey string
 }
@@ -204,57 +211,57 @@ func newResponsesGateway(t testing.TB) *responsesGateway {
 	catalog := loadedCatalogFeed(t, responsesFeed)
 	// A catalog left by an earlier test skips the boot sync, so sync once by hand.
 	require.NoError(t, catalog.SyncNow())
-	require.Eventually(t, func() bool { return catalog.HasModel(core.ProviderOpenAI, "gpt-4.1") }, 5*time.Second, 20*time.Millisecond)
+	require.Eventually(t, func() bool { return catalog.HasModel(kinds.ProviderOpenAI, "gpt-4.1") }, 5*time.Second, 20*time.Millisecond)
 	t.Cleanup(func() {
-		require.NoError(t, store.DB.Where("model_name IN ?", responsesRows).Delete(&dbstore.StoreModelPricing{}).Error)
-		require.NoError(t, store.DB.Where("model_name IN ?", responsesRows).Delete(&dbstore.StoreModelMetadata{}).Error)
+		require.NoError(t, store.DB.Where("model_name IN ?", responsesRows).Delete(&sqlstore.StoreModelPricing{}).Error)
+		require.NoError(t, store.DB.Where("model_name IN ?", responsesRows).Delete(&sqlstore.StoreModelMetadata{}).Error)
 	})
 	g, err := governance.NewGovernance(store, governance.DefaultSettings())
 	require.NoError(t, err)
 
-	key, _, _, err := core.GenerateVirtualKey()
+	key, _, _, err := vkey.GenerateVirtualKey()
 	require.NoError(t, err)
-	azureKey, _, _, err := core.GenerateVirtualKey()
+	azureKey, _, _, err := vkey.GenerateVirtualKey()
 	require.NoError(t, err)
-	openaiConfigs, err := core.CompileProviderConfigs(core.VKDirect, []core.ProviderConfig{{Provider: core.ProviderOpenAI, AllowedModels: []string{"*"}}})
+	openaiConfigs, err := vkey.CompileProviderConfigs(vkey.VKDirect, []vkey.ProviderConfig{{Provider: kinds.ProviderOpenAI, AllowedModels: []string{"*"}}})
 	require.NoError(t, err)
-	azureConfigs, err := core.CompileProviderConfigs(core.VKDirect, []core.ProviderConfig{{Provider: core.ProviderAzure, AllowedModels: []string{"*"}}})
+	azureConfigs, err := vkey.CompileProviderConfigs(vkey.VKDirect, []vkey.ProviderConfig{{Provider: kinds.ProviderAzure, AllowedModels: []string{"*"}}})
 	require.NoError(t, err)
-	g.BudgetCache.LoadBudgets([]*core.Budget{{ID: "b-resp", Name: "responses", BudgetLimit: core.ToNanoUSD(100)}})
-	g.KeyCache.LoadVirtualKeys([]*core.VirtualKey{
+	g.BudgetCache.LoadBudgets([]*budget.Budget{{ID: "b-resp", Name: "responses", BudgetLimit: kinds.ToNanoUSD(100)}})
+	g.KeyCache.LoadVirtualKeys([]*vkey.VirtualKey{
 		{ID: "vk-resp", Key: key, IsActive: true, ClientID: "acme", BudgetID: "b-resp", ProviderConfigs: openaiConfigs},
 		{ID: "vk-azure", Key: azureKey, IsActive: true, ClientID: "acme", BudgetID: "b-resp", ProviderConfigs: azureConfigs},
 	})
 
-	cred := func(id string, provider core.Provider) *core.Credential {
-		return &core.Credential{ID: id, Provider: provider, Name: id, APIKey: "sk-" + id, Enabled: true, Endpoint: upstream.URL, AllowedModels: []string{"*"}}
+	cred := func(id string, provider kinds.Provider) *credential.Credential {
+		return &credential.Credential{ID: id, Provider: provider, Name: id, APIKey: "sk-" + id, Enabled: true, Endpoint: upstream.URL, AllowedModels: []string{"*"}}
 	}
-	plane := providerplane.NewProviderPlane([]*core.Credential{cred("cred-a", core.ProviderOpenAI), cred("cred-b", core.ProviderOpenAI), cred("cred-az", core.ProviderAzure)})
+	plane := providerplane.NewProviderPlane([]*credential.Credential{cred("cred-a", kinds.ProviderOpenAI), cred("cred-b", kinds.ProviderOpenAI), cred("cred-az", kinds.ProviderAzure)})
 
-	network := core.NetworkConfig{AllowPrivateNetwork: true} // the fake upstream is on 127.0.0.1
-	transport := dataplane.NewTransport(config.UpstreamConfig{
+	network := transport.NetworkConfig{AllowPrivateNetwork: true} // the fake upstream is on 127.0.0.1
+	transport := transport.NewTransport(config.UpstreamConfig{
 		MaxIdleConns: 10, MaxConnsPerHost: 10, MaxIdleConnsPerHost: 10,
 		IdleConnTimeout: time.Second, DialTimeout: 2 * time.Second, KeepAlive: time.Second,
 		TLSHandshakeTimeout: 2 * time.Second, ResponseHeaderTimeout: 2 * time.Second,
 		RequestTimeout: 5 * time.Second, StreamIdleTimeout: 2 * time.Second,
 		MaxResponseBytesKB: 1024, WriteBufferSize: 4096, ReadBufferSize: 4096,
-	}, map[core.Provider]*core.Upstream{
-		core.ProviderOpenAI: {Provider: core.ProviderOpenAI, Network: network},
-		core.ProviderAzure:  {Provider: core.ProviderAzure, Network: network},
+	}, map[kinds.Provider]*transport.Upstream{
+		kinds.ProviderOpenAI: {Provider: kinds.ProviderOpenAI, Network: network},
+		kinds.ProviderAzure:  {Provider: kinds.ProviderAzure, Network: network},
 	})
 	registry := providers.NewProviderInstance()
-	registry.Register(openaiprovider.New(transport))
-	registry.Register(azureprovider.New(transport))
+	registry.Register(openai.New(transport))
+	registry.Register(azure.New(transport))
 
 	hook := &captureHook{ch: make(chan captured, 32)}
-	engine := core.NewHookEngine(zap.NewNop())
-	governance.RegisterHooks(engine, g, catalog)
+	engine := hooks.NewHookEngine(zap.NewNop())
+	govhooks.RegisterHooks(engine, g, catalog)
 	require.NoError(t, engine.AddPostCallHook(hook))
 
 	ds := &DiffractLLMServer{
 		logger: zap.NewNop(), config: &config.ServerConfig{MaxBodySize: 1024},
-		governance: g, CtxPool: core.NewDiffractLLMContextPool(), HookEngine: engine,
-		ModelCatalog: catalog, CredentialPlane: plane, selectionEngine: dataplane.NewSelectionEngine(plane),
+		governance: g, CtxPool: reqctx.NewDiffractLLMContextPool(), HookEngine: engine,
+		ModelCatalog: catalog, CredentialPlane: plane, selectionEngine: selection.NewSelectionEngine(plane),
 		ProviderRegistry: registry,
 	}
 	h, err := ds.routeHandlers()
@@ -274,7 +281,7 @@ func (gw *responsesGateway) do(t *testing.T, method, path, key, credential, body
 	require.NoError(t, err)
 	req.Header.Set("Authorization", "Bearer "+key)
 	if credential != "" {
-		req.Header.Set(core.HeaderCredentialID, credential)
+		req.Header.Set(reqctx.HeaderCredentialID, credential)
 	}
 	res, err := gw.srv.Client().Do(req)
 	require.NoError(t, err)
@@ -284,19 +291,19 @@ func (gw *responsesGateway) do(t *testing.T, method, path, key, credential, body
 	return res.StatusCode, res.Header, out
 }
 
-func costLinesTotal(t *testing.T, p *core.Pricing, u *core.Usage) float64 {
+func costLinesTotal(t *testing.T, p *catalog.Pricing, u *kinds.Usage) float64 {
 	t.Helper()
 	// The metrics row stores both as JSON; the request detail reads them back.
 	pj, err := sonic.Marshal(p)
 	require.NoError(t, err)
 	uj, err := sonic.Marshal(u)
 	require.NoError(t, err)
-	var rp core.Pricing
-	var ru core.Usage
+	var rp catalog.Pricing
+	var ru kinds.Usage
 	require.NoError(t, sonic.Unmarshal(pj, &rp))
 	require.NoError(t, sonic.Unmarshal(uj, &ru))
 	var total float64
-	for _, line := range core.CostBreakdown(rp, ru) {
+	for _, line := range catalog.CostBreakdown(rp, ru) {
 		total += line.CostUSD
 	}
 	return total
@@ -326,7 +333,7 @@ func TestResponses(t *testing.T) {
 			assert.Equal(t, want, sent, "only model changes upstream")
 
 			c := gw.hook.next(t)
-			assert.Equal(t, core.ResponsesRequest, c.kind)
+			assert.Equal(t, kinds.ResponsesRequest, c.kind)
 			require.NotNil(t, c.usage)
 			assert.Equal(t, int64(2), c.usage.SearchQueries, "no num_requests: count the web_search_call items")
 			assert.Equal(t, "medium", c.usage.SearchContextSize)
@@ -337,18 +344,18 @@ func TestResponses(t *testing.T) {
 			assert.InDelta(t, c.cost, costLinesTotal(t, c.pricing, c.usage), 1e-9, "the cost lines add up to the cost (B2)")
 
 			require.Len(t, c.tools, 6)
-			byID := map[string]core.ToolInvocation{}
+			byID := map[string]kinds.ToolInvocation{}
 			for _, inv := range c.tools {
 				byID[inv.ItemID] = inv
 			}
-			assert.Equal(t, core.ToolInvocation{API: core.ToolAPIResponses, ResponseID: "resp_1", ItemID: "fc_1", Type: "function",
-				Executor: core.ToolExecutorClient, Name: "get_weather", CallID: "call_1", Status: "completed"}, byID["fc_1"])
-			assert.Equal(t, core.ToolExecutorProvider, byID["ws_1"].Executor)
+			assert.Equal(t, kinds.ToolInvocation{API: kinds.ToolAPIResponses, ResponseID: "resp_1", ItemID: "fc_1", Type: "function",
+				Executor: kinds.ToolExecutorClient, Name: "get_weather", CallID: "call_1", Status: "completed"}, byID["fc_1"])
+			assert.Equal(t, kinds.ToolExecutorProvider, byID["ws_1"].Executor)
 			assert.Equal(t, "cntr_1", byID["ci_2"].ContainerID)
 			assert.Equal(t, "image_generation", byID["ig_1"].Type)
 		}
 
-		row := gw.catalog.ResolvePrice("vk-resp", core.CatalogKey{Provider: core.ProviderOpenAI, ModelName: "gpt-4.1", ModelType: core.ModelTypeChat}, core.EmptySelectorKey)
+		row := gw.catalog.ResolvePrice("vk-resp", kinds.CatalogKey{Provider: kinds.ProviderOpenAI, ModelName: "gpt-4.1", ModelType: kinds.ModelTypeChat}, catalog.EmptySelectorKey)
 		require.NotNil(t, row)
 		assert.Nil(t, row.CodeInterpreterCostPerSession, "the catalog row is not changed")
 		assert.Nil(t, row.ImageGenTool)
@@ -377,7 +384,7 @@ func TestResponses(t *testing.T) {
 		assert.Contains(t, string(body), "event: error\ndata: {\"type\":\"error\",\"code\":\"upstream_unavailable\"")
 		c := gw.hook.next(t)
 		assert.Zero(t, c.cost)
-		assert.Equal(t, core.CodeUpstreamUnavailable, c.errCode)
+		assert.Equal(t, errs.CodeUpstreamUnavailable, c.errCode)
 	})
 
 	t.Run("calls on a stored response need the pin and are not billed", func(t *testing.T) {
@@ -481,7 +488,7 @@ func TestResponses(t *testing.T) {
 	t.Run("a key over budget can still read and count, but not create", func(t *testing.T) {
 		budget, ok := gw.gov.BudgetCache.LookupBudget("b-resp")
 		require.True(t, ok)
-		budget.RecordUsage(core.ToNanoUSD(1000))
+		budget.RecordUsage(kinds.ToNanoUSD(1000))
 		defer budget.WindowCost.Store(0)
 
 		code, _, out := gw.do(t, http.MethodPost, "/openai/v1/responses", gw.key, "", `{"model":"openai/gpt-4o","input":"hi"}`)
@@ -509,8 +516,8 @@ func TestResponses(t *testing.T) {
 		code, _, _ := gw.do(t, http.MethodPost, "/openai/v1/chat/completions", gw.key, "", `{"model":"openai/gpt-4o","messages":[{"role":"user","content":"weather?"}]}`)
 		require.Equal(t, http.StatusOK, code)
 		c := gw.hook.next(t)
-		assert.Equal(t, []core.ToolInvocation{{API: core.ToolAPIChat, ResponseID: "chatcmpl-1", Type: "function",
-			Executor: core.ToolExecutorClient, Name: "get_weather", CallID: "call_9", Status: "completed"}}, c.tools)
+		assert.Equal(t, []kinds.ToolInvocation{{API: kinds.ToolAPIChat, ResponseID: "chatcmpl-1", Type: "function",
+			Executor: kinds.ToolExecutorClient, Name: "get_weather", CallID: "call_9", Status: "completed"}}, c.tools)
 		assert.Equal(t, int64(0), c.usage.SearchQueries)
 	})
 }
@@ -520,21 +527,21 @@ func TestResponses(t *testing.T) {
 func BenchmarkChatHotPathAdditions(b *testing.B) {
 	req := httptest.NewRequest(http.MethodPost, "/openai/v1/chat/completions", nil)
 	in, out := 2.5e-6, 10e-6
-	pricing := &core.Pricing{InputCostPerToken: &in, OutputCostPerToken: &out}
-	catalog := &modelcatalog.ModelCatalog{}
-	rctx := core.NewDiffractLLMContextPool().Acquire(b.Context(), req, httptest.NewRecorder())
-	rctx.RequestKind = core.ChatRequest
-	rctx.Usage = &core.Usage{InputTokens: 100, OutputTokens: 50}
-	var dfRequest any = &core.DiffractLLMChatCompletionRequest{}
-	res := &core.DiffractLLMChatCompletionResponse{Choices: []core.ChatResponseChoice{{}}}
+	pricing := &catalog.Pricing{InputCostPerToken: &in, OutputCostPerToken: &out}
+	catalog := &catalog.ModelCatalog{}
+	rctx := reqctx.NewDiffractLLMContextPool().Acquire(b.Context(), req, httptest.NewRecorder())
+	rctx.RequestKind = kinds.ChatRequest
+	rctx.Usage = &kinds.Usage{InputTokens: 100, OutputTokens: 50}
+	var dfRequest any = &kinds.DiffractLLMChatCompletionRequest{}
+	res := &kinds.DiffractLLMChatCompletionResponse{Choices: []kinds.ChatResponseChoice{{}}}
 
 	b.ReportAllocs()
 	for b.Loop() {
 		rctx.RequestedCredentialID = strings.TrimSpace(req.Header.Get(headerCredentialKey))
-		_, _ = dfRequest.(*core.DiffractLLMError)
+		_, _ = dfRequest.(*errs.DiffractLLMError)
 		_ = rctx.RequestKind.IsBillable()
 		_ = catalog.WithToolPricing(rctx.VirtualKeyID, rctx.Modelkey.Provider, pricing, rctx.Usage)
-		_ = core.ToolInvocationsFromChat(res)
+		_ = kinds.ToolInvocationsFromChat(res)
 	}
 }
 

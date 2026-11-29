@@ -13,14 +13,18 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
-	config "diffractllm/configs"
-	"diffractllm/internal/core"
-	"diffractllm/internal/dbstore"
+	"diffractllm/internal/catalog"
+	"diffractllm/internal/config"
+	"diffractllm/internal/core/errs"
+	"diffractllm/internal/core/hooks"
+	"diffractllm/internal/core/kinds"
+	"diffractllm/internal/core/reqctx"
+	"diffractllm/internal/credential"
+	"diffractllm/internal/engine/providerplane"
 	"diffractllm/internal/governance"
-	"diffractllm/internal/modelcatalog"
-	"diffractllm/internal/providerplane"
 	"diffractllm/internal/providers"
-	openaiprovider "diffractllm/internal/providers/openai"
+	"diffractllm/internal/providers/openai"
+	"diffractllm/internal/storage/sqlstore"
 )
 
 // A one-model feed, enough for the catalog to publish a non-empty snapshot.
@@ -32,11 +36,11 @@ const testFeed = `{
   }
 }`
 
-func testStore(t testing.TB) *dbstore.Store {
+func testStore(t testing.TB) *sqlstore.Store {
 	t.Helper()
 
 	path := filepath.Join(os.TempDir(), "diffractllm_server_test.db")
-	s, err := dbstore.NewStore(path, strings.Repeat("s", 32))
+	s, err := sqlstore.NewStore(path, strings.Repeat("s", 32))
 	require.NoError(t, err)
 	require.NoError(t, s.Migrate())
 	require.NoError(t, s.Seed(false))
@@ -44,20 +48,20 @@ func testStore(t testing.TB) *dbstore.Store {
 }
 
 // A catalog with a store but never started, so no snapshot is published.
-func emptyCatalog(t *testing.T) *modelcatalog.ModelCatalog {
+func emptyCatalog(t *testing.T) *catalog.ModelCatalog {
 	t.Helper()
-	return modelcatalog.NewModelCatalog(testStore(t), config.ModelCatalogConfig{})
+	return catalog.NewModelCatalog(testStore(t), config.ModelCatalogConfig{})
 }
 
 // A catalog that has actually synced. Ready() reads unexported snapshots, so
 // there is no way to fake it from this package - which makes this the real
 // integration path rather than a stub.
-func loadedCatalog(t *testing.T) *modelcatalog.ModelCatalog {
+func loadedCatalog(t *testing.T) *catalog.ModelCatalog {
 	t.Helper()
 	return loadedCatalogFeed(t, testFeed)
 }
 
-func loadedCatalogFeed(t testing.TB, rows string) *modelcatalog.ModelCatalog {
+func loadedCatalogFeed(t testing.TB, rows string) *catalog.ModelCatalog {
 	t.Helper()
 
 	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -65,7 +69,7 @@ func loadedCatalogFeed(t testing.TB, rows string) *modelcatalog.ModelCatalog {
 	}))
 	t.Cleanup(feed.Close)
 
-	catalog := modelcatalog.NewModelCatalog(testStore(t), config.ModelCatalogConfig{
+	catalog := catalog.NewModelCatalog(testStore(t), config.ModelCatalogConfig{
 		SourceURL: feed.URL, SyncInterval: time.Hour,
 	})
 
@@ -83,9 +87,9 @@ func loadedCatalogFeed(t testing.TB, rows string) *modelcatalog.ModelCatalog {
 	return catalog
 }
 
-func liveCredential() *core.Credential {
-	return &core.Credential{
-		ID: "cred-1", Provider: core.ProviderOpenAI, Name: "cred-1",
+func liveCredential() *credential.Credential {
+	return &credential.Credential{
+		ID: "cred-1", Provider: kinds.ProviderOpenAI, Name: "cred-1",
 		APIKey: "sk-test", Enabled: true, Endpoint: "https://api.openai.com",
 		AllowedModels: []string{"*"},
 	}
@@ -93,7 +97,7 @@ func liveCredential() *core.Credential {
 
 func registryWithOpenAI() *providers.ProviderInstance {
 	registry := providers.NewProviderInstance()
-	registry.Register(openaiprovider.New(nil))
+	registry.Register(openai.New(nil))
 	return registry
 }
 
@@ -114,24 +118,24 @@ func syncedGovernance(t *testing.T) *governance.Governance {
 	return g
 }
 
-func hookEngineWithHooks(t *testing.T) *core.HookEngine {
+func hookEngineWithHooks(t *testing.T) *hooks.HookEngine {
 	t.Helper()
-	engine := core.NewHookEngine(zap.NewNop())
+	engine := hooks.NewHookEngine(zap.NewNop())
 	require.NoError(t, engine.AddPostCallHook(noopHook{}))
 	return engine
 }
 
 type noopHook struct{}
 
-func (noopHook) Name() string                                            { return "noop" }
-func (noopHook) Execute(*core.DiffractLLMContext) *core.DiffractLLMError { return nil }
+func (noopHook) Name() string                                              { return "noop" }
+func (noopHook) Execute(*reqctx.DiffractLLMContext) *errs.DiffractLLMError { return nil }
 
 func readyServer(t *testing.T) *DiffractLLMServer {
 	t.Helper()
 	ds := &DiffractLLMServer{
 		logger:           zap.NewNop(),
 		ModelCatalog:     loadedCatalog(t),
-		CredentialPlane:  providerplane.NewProviderPlane([]*core.Credential{liveCredential()}),
+		CredentialPlane:  providerplane.NewProviderPlane([]*credential.Credential{liveCredential()}),
 		ProviderRegistry: registryWithOpenAI(),
 		governance:       syncedGovernance(t),
 		HookEngine:       hookEngineWithHooks(t),

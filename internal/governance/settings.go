@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	config "diffractllm/configs"
+	"diffractllm/internal/config"
 	"diffractllm/internal/settings"
 )
 

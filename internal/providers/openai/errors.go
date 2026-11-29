@@ -1,10 +1,12 @@
-package openaiprovider
+package openai
 
 import (
-	"diffractllm/internal/core"
 	"encoding/json"
 
 	"github.com/bytedance/sonic"
+
+	"diffractllm/internal/core/errs"
+	"diffractllm/internal/core/kinds"
 )
 
 type OpenAIErrorBody struct {
@@ -19,7 +21,7 @@ type OpenAIErrorResponse struct {
 	Error *OpenAIErrorBody `json:"error"`
 }
 
-func ToOpenAIError(e *core.DiffractLLMError) *OpenAIErrorResponse {
+func ToOpenAIError(e *errs.DiffractLLMError) *OpenAIErrorResponse {
 	if e == nil {
 		return nil
 	}
@@ -42,7 +44,7 @@ func ToOpenAIError(e *core.DiffractLLMError) *OpenAIErrorResponse {
 	return &OpenAIErrorResponse{Error: body}
 }
 
-func ParseError(provider core.Provider, safeURL string, status int, body []byte) *core.DiffractLLMError {
+func ParseError(provider kinds.Provider, safeURL string, status int, body []byte) *errs.DiffractLLMError {
 	var e OpenAIErrorResponse
 	_ = sonic.Unmarshal(body, &e)
 
@@ -51,7 +53,7 @@ func ParseError(provider core.Provider, safeURL string, status int, body []byte)
 		msg = e.Error.Message
 	}
 
-	out := core.NewUpstreamError(string(provider), safeURL, status, msg, nil)
+	out := errs.NewUpstreamError(string(provider), safeURL, status, msg, nil)
 	out.Message = msg
 	if e.Error != nil {
 		out.ProviderErrorType = e.Error.Type

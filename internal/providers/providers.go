@@ -1,53 +1,51 @@
 package providers
 
 import (
-	"diffractllm/internal/core"
-	openaiprovider "diffractllm/internal/providers/openai"
 	"fmt"
 	"sort"
+
+	"diffractllm/internal/core/errs"
+	"diffractllm/internal/core/kinds"
+	"diffractllm/internal/core/reqctx"
+	"diffractllm/internal/credential"
 )
 
 type Provider interface {
-	ProviderName() core.Provider
-	ChatCompletion(rctx *core.DiffractLLMContext, req *core.DiffractLLMChatCompletionRequest, cred *core.Credential) (*core.DiffractLLMChatCompletionResponse, *core.DiffractLLMError)
-	ChatCompletionStream(rctx *core.DiffractLLMContext, req *core.DiffractLLMChatCompletionRequest, cred *core.Credential) (<-chan *core.DiffractLLMChatCompletionStreamResponse, *core.DiffractLLMError)
+	ProviderName() kinds.Provider
+	ChatCompletion(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMChatCompletionRequest, cred *credential.Credential) (*kinds.DiffractLLMChatCompletionResponse, *errs.DiffractLLMError)
+	ChatCompletionStream(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMChatCompletionRequest, cred *credential.Credential) (<-chan *kinds.DiffractLLMChatCompletionStreamResponse, *errs.DiffractLLMError)
 }
 
 // ResponsesProvider serves the Responses calls that run a model. A provider without it gets a 400 (D7).
 type ResponsesProvider interface {
-	Responses(rctx *core.DiffractLLMContext, req *core.DiffractLLMResponsesRequest, cred *core.Credential) (*core.DiffractLLMResponsesResponse, *core.DiffractLLMError)
-	ResponsesStream(rctx *core.DiffractLLMContext, req *core.DiffractLLMResponsesRequest, cred *core.Credential) (<-chan *core.DiffractLLMResponsesStreamResponse, *core.DiffractLLMError)
-	ResponsesInputTokens(rctx *core.DiffractLLMContext, req *core.DiffractLLMResponsesModelRequest, cred *core.Credential) (*core.DiffractLLMResponsesPassthrough, *core.DiffractLLMError)
-	ResponsesCompact(rctx *core.DiffractLLMContext, req *core.DiffractLLMResponsesModelRequest, cred *core.Credential) (*core.DiffractLLMResponsesCompactResponse, *core.DiffractLLMError)
+	Responses(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMResponsesRequest, cred *credential.Credential) (*kinds.DiffractLLMResponsesResponse, *errs.DiffractLLMError)
+	ResponsesStream(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMResponsesRequest, cred *credential.Credential) (<-chan *kinds.DiffractLLMResponsesStreamResponse, *errs.DiffractLLMError)
+	ResponsesInputTokens(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMResponsesModelRequest, cred *credential.Credential) (*kinds.DiffractLLMResponsesPassthrough, *errs.DiffractLLMError)
+	ResponsesCompact(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMResponsesModelRequest, cred *credential.Credential) (*kinds.DiffractLLMResponsesCompactResponse, *errs.DiffractLLMError)
 }
 
 // ResponsesLifecycleProvider serves calls on a stored response; only a provider that stores responses has it.
 type ResponsesLifecycleProvider interface {
-	ResponsesRetrieve(rctx *core.DiffractLLMContext, req *core.DiffractLLMResponsesObjectRequest, cred *core.Credential) (*core.DiffractLLMResponsesPassthrough, *core.DiffractLLMError)
-	ResponsesDelete(rctx *core.DiffractLLMContext, req *core.DiffractLLMResponsesObjectRequest, cred *core.Credential) (*core.DiffractLLMResponsesPassthrough, *core.DiffractLLMError)
-	ResponsesInputItems(rctx *core.DiffractLLMContext, req *core.DiffractLLMResponsesObjectRequest, cred *core.Credential) (*core.DiffractLLMResponsesPassthrough, *core.DiffractLLMError)
+	ResponsesRetrieve(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMResponsesObjectRequest, cred *credential.Credential) (*kinds.DiffractLLMResponsesPassthrough, *errs.DiffractLLMError)
+	ResponsesDelete(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMResponsesObjectRequest, cred *credential.Credential) (*kinds.DiffractLLMResponsesPassthrough, *errs.DiffractLLMError)
+	ResponsesInputItems(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMResponsesObjectRequest, cred *credential.Credential) (*kinds.DiffractLLMResponsesPassthrough, *errs.DiffractLLMError)
 }
 
-var (
-	_ ResponsesProvider          = (*openaiprovider.OpenAIProvider)(nil)
-	_ ResponsesLifecycleProvider = (*openaiprovider.OpenAIProvider)(nil)
-)
-
-func NewUnsupportedEndpoint(kind core.RequestKind, provider core.Provider) *core.DiffractLLMError {
-	return core.NewInvalidParameter("model", fmt.Sprintf("%s is not supported for provider %s", kind, provider))
+func NewUnsupportedEndpoint(kind kinds.RequestKind, provider kinds.Provider) *errs.DiffractLLMError {
+	return errs.NewInvalidParameter("model", fmt.Sprintf("%s is not supported for provider %s", kind, provider))
 }
 
 type ProviderInstance struct {
-	providers map[core.Provider]Provider
+	providers map[kinds.Provider]Provider
 }
 
-func NewUnsupportedOperation(kind core.RequestKind, provider core.Provider) *core.DiffractLLMError {
-	return core.NewInternalError("provider", fmt.Sprintf("%s does not support %s", provider, kind), nil)
+func NewUnsupportedOperation(kind kinds.RequestKind, provider kinds.Provider) *errs.DiffractLLMError {
+	return errs.NewInternalError("provider", fmt.Sprintf("%s does not support %s", provider, kind), nil)
 }
 
 func NewProviderInstance() *ProviderInstance {
 	p := ProviderInstance{
-		providers: make(map[core.Provider]Provider),
+		providers: make(map[kinds.Provider]Provider),
 	}
 	return &p
 }
@@ -56,13 +54,13 @@ func (pi *ProviderInstance) Register(p Provider) {
 	pi.providers[p.ProviderName()] = p
 }
 
-func (pi *ProviderInstance) Has(provider core.Provider) bool {
+func (pi *ProviderInstance) Has(provider kinds.Provider) bool {
 	_, ok := pi.providers[provider]
 	return ok
 }
 
-func (pi *ProviderInstance) Providers() []core.Provider {
-	out := make([]core.Provider, 0, len(pi.providers))
+func (pi *ProviderInstance) Providers() []kinds.Provider {
+	out := make([]kinds.Provider, 0, len(pi.providers))
 	for provider := range pi.providers {
 		out = append(out, provider)
 	}
@@ -72,10 +70,10 @@ func (pi *ProviderInstance) Providers() []core.Provider {
 
 func (pi *ProviderInstance) Len() int { return len(pi.providers) }
 
-func (pi *ProviderInstance) Get(provider core.Provider) (Provider, *core.DiffractLLMError) {
+func (pi *ProviderInstance) Get(provider kinds.Provider) (Provider, *errs.DiffractLLMError) {
 	p, ok := pi.providers[provider]
 	if !ok {
-		return nil, core.NewInternalError("provider", fmt.Sprintf("provider %s is not registered", string(provider)), nil)
+		return nil, errs.NewInternalError("provider", fmt.Sprintf("provider %s is not registered", string(provider)), nil)
 	}
 	return p, nil
 }

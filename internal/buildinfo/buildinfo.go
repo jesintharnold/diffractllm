@@ -1,6 +1,3 @@
-// Package buildinfo holds facts stamped into the binary at build time:
-//
-//	go build -ldflags "-X diffractllm/internal/buildinfo.Version=0.4.2 -X diffractllm/internal/buildinfo.License=commercial"
 package buildinfo
 
 // Version is the release; unstamped builds report 0.0.0.

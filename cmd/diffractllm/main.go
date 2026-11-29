@@ -1,0 +1,34 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	_ "time/tzdata"
+
+	"diffractllm/internal/gateway"
+	"diffractllm/internal/logging"
+)
+
+func main() {
+	gw := gateway.NewGateway()
+
+	if err := gw.Initialize(); err != nil {
+		fmt.Fprintln(os.Stderr, "Gateway initialization failed:")
+		logging.PrintAggregatedErrors(err)
+		if err := gw.Stop(); err != nil {
+			fmt.Fprintf(os.Stderr, "Error while stopping gateway after failure: %v\n", err)
+		}
+		os.Exit(1)
+	}
+
+	if err := gw.Start(); err != nil {
+		fmt.Fprintln(os.Stderr, "Gateway start failed:")
+		logging.PrintAggregatedErrors(err)
+		if err := gw.Stop(); err != nil {
+			fmt.Fprintf(os.Stderr, "Error while stopping gateway after failure: %v\n", err)
+		}
+		os.Exit(1)
+	}
+
+	gw.WaitForSignal()
+}
