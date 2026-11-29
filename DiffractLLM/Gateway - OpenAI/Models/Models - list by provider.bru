@@ -5,9 +5,13 @@ meta {
 }
 
 get {
-  url: {{URL}}/openai/v1/models?provider=openai
+  url: {{URL}}/openai/v1/models?provider=azure
   body: none
   auth: inherit
+}
+
+params:query {
+  provider: azure
 }
 
 headers {
