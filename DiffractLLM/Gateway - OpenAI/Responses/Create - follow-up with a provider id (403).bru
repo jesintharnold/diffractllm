@@ -1,0 +1,42 @@
+meta {
+  name: Create - follow-up with a provider id (403)
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{URL}}/openai/v1/responses
+  body: json
+  auth: inherit
+}
+
+headers {
+  Authorization: {{DIFFRACTLLM-TOKEN}}
+  Content-Type: application/json
+  x-diffract-credential-id: {{CREDENTIAL_ID}}
+}
+
+body:json {
+  {
+    "model": "azure/gpt-6-luna",
+    "previous_response_id": "resp_0123456789abcdef",
+    "input": "Now make it shorter."
+  }
+}
+
+tests {
+  test("403 on previous_response_id", function () {
+    expect(res.status).to.equal(403);
+    expect(res.body.error.param).to.equal("previous_response_id");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
+
+docs {
+  A provider id in `previous_response_id` gets 403 before any upstream call: the gateway did not
+  issue it, so it cannot check who owns it. Use the sealed id from Create.
+}

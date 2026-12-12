@@ -16,7 +16,7 @@ import (
 
 func TestBuildResponsesPayloadChangesOnlyTheModel(t *testing.T) {
 	raw := []byte(`{"model":"openai/gpt-4o","input":[{"role":"user","content":"hi"}],"z_unknown":{"keep":[1,2]},"tools":[{"type":"image_generation","model":"gpt-image-1"}]}`)
-	body, derr := BuildResponsesPayload(raw, "gpt-4o")
+	body, derr := BuildResponsesPayload(raw, "gpt-4o", "")
 	require.Nil(t, derr)
 	var got, want map[string]any
 	require.NoError(t, sonic.Unmarshal(body, &got))
@@ -24,14 +24,22 @@ func TestBuildResponsesPayloadChangesOnlyTheModel(t *testing.T) {
 	want["model"] = "gpt-4o"
 	assert.Equal(t, want, got, "the tool's own model and unknown fields stay")
 
-	same, derr := BuildResponsesPayload(body, "gpt-4o")
+	same, derr := BuildResponsesPayload(body, "gpt-4o", "")
 	require.Nil(t, derr)
 	assert.Equal(t, &body[0], &same[0], "an unchanged model sends the same bytes, no copy")
 
-	_, derr = BuildResponsesPayload(nil, "gpt-4o")
+	_, derr = BuildResponsesPayload(nil, "gpt-4o", "")
 	assert.NotNil(t, derr)
-	_, derr = BuildResponsesPayload([]byte(`{"model":`), "gpt-4o")
+	_, derr = BuildResponsesPayload([]byte(`{"model":`), "gpt-4o", "")
 	assert.NotNil(t, derr)
+}
+
+func TestBuildResponsesPayloadSetsTheOpenedPreviousResponseID(t *testing.T) {
+	raw := []byte(`{"model":"gpt-4o","previous_response_id":"resp_dx1sealed","input":"say resp_dx1sealed"}`)
+	body, derr := BuildResponsesPayload(raw, "gpt-4o", "resp_1")
+	require.Nil(t, derr)
+	assert.JSONEq(t, `{"model":"gpt-4o","previous_response_id":"resp_1","input":"say resp_dx1sealed"}`, string(body),
+		"only the field changes, even when the model is the same")
 }
 
 func TestParseResponsesResponseNeverFails(t *testing.T) {
@@ -106,7 +114,7 @@ func BenchmarkBuildResponsesPayload(b *testing.B) {
 	b.SetBytes(int64(len(raw)))
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, derr := BuildResponsesPayload(raw, "gpt-4o"); derr != nil {
+		if _, derr := BuildResponsesPayload(raw, "gpt-4o", ""); derr != nil {
 			b.Fatal(derr)
 		}
 	}

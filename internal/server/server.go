@@ -20,6 +20,7 @@ import (
 	"diffractllm/internal/engine/selection"
 	"diffractllm/internal/governance"
 	govhooks "diffractllm/internal/governance/hooks"
+	"diffractllm/internal/governance/sealedid"
 	"diffractllm/internal/logging"
 	"diffractllm/internal/providers"
 	"diffractllm/internal/settings"
@@ -55,9 +56,15 @@ type DiffractLLMServer struct {
 	logWarnedUnpriced sync.Map // models already warned about; the operator chose $0 on purpose
 
 	settings *settings.Registry
+
+	responseIDs responseIDPolicy
 }
 
 func (ds *DiffractLLMServer) SetSettings(r *settings.Registry) { ds.settings = r }
+
+func (ds *DiffractLLMServer) SetResponseIDPolicy(sealer *sealedid.Sealer, gs governance.Settings) {
+	ds.responseIDs = responseIDPolicy{sealer: sealer, allowUnmanaged: gs.AllowUnmanagedResponseIDs}
+}
 
 const readTimeout = 60 * time.Second
 

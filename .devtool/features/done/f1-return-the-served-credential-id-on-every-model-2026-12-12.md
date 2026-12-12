@@ -1,16 +1,16 @@
 ---
 id: "f1-return-the-served-credential-id-on-every-model-2026-12-12"
-status: "review"
+status: "done"
 priority: "high"
 assignee: null
+epic: null
 dueDate: null
 created: "2026-12-12T18:28:01.000Z"
-modified: "2026-12-12T18:40:06.000Z"
-completedAt: null
+modified: "2026-12-12T18:42:59.411Z"
+completedAt: "2026-12-12T18:42:59.411Z"
 labels: ["P0", "phase-0", "foundation"]
-order: "a1"
+order: "a2"
 ---
-
 # F1 Return the served credential ID on every model call
 
 **Roadmap:** F1 · **Priority:** P0 · **Needs:** nothing

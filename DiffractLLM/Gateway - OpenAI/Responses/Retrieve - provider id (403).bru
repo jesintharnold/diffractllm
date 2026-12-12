@@ -1,0 +1,33 @@
+meta {
+  name: Retrieve - provider id (403)
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{URL}}/openai/v1/responses/resp_0123456789abcdef
+  body: none
+  auth: inherit
+}
+
+headers {
+  Authorization: {{DIFFRACTLLM-TOKEN}}
+  x-diffract-credential-id: {{CREDENTIAL_ID}}
+}
+
+tests {
+  test("403 on response_id", function () {
+    expect(res.status).to.equal(403);
+    expect(res.body.error.param).to.equal("response_id");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
+
+docs {
+  An id the gateway did not issue (a provider id) cannot be bound to an owner, so it gets 403, even with
+  the pin header. Set governance `allow_unmanaged_response_ids: true` to serve such ids with the pin.
+}

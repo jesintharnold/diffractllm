@@ -42,6 +42,7 @@ const (
 	CodeBudgetExceeded     ErrorCode = "budget_exceeded"
 	CodeInvalidBudget      ErrorCode = "invalid_budget"
 	CodeModelNotFound      ErrorCode = "model_not_found"
+	CodeObjectNotFound     ErrorCode = "not_found"
 )
 
 type ExtraDetails map[string]interface{}

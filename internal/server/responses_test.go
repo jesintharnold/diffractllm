@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -29,6 +30,7 @@ import (
 	"diffractllm/internal/governance"
 	"diffractllm/internal/governance/budget"
 	govhooks "diffractllm/internal/governance/hooks"
+	"diffractllm/internal/governance/sealedid"
 	"diffractllm/internal/governance/vkey"
 	"diffractllm/internal/providers"
 	"diffractllm/internal/providers/azure"
@@ -202,7 +204,9 @@ type responsesGateway struct {
 	hook     *captureHook
 	gov      *governance.Governance
 	catalog  *catalog.ModelCatalog
+	ds       *DiffractLLMServer
 	key      string
+	otherKey string // a second key on the same OpenAI credentials
 	azureKey string
 }
 
@@ -230,6 +234,8 @@ func newResponsesGateway(t testing.TB) *responsesGateway {
 	require.NoError(t, err)
 	azureKey, _, _, err := vkey.GenerateVirtualKey()
 	require.NoError(t, err)
+	otherKey, _, _, err := vkey.GenerateVirtualKey()
+	require.NoError(t, err)
 	openaiConfigs, err := vkey.CompileProviderConfigs(vkey.VKDirect, []vkey.ProviderConfig{{Provider: kinds.ProviderOpenAI, AllowedModels: []string{"*"}}})
 	require.NoError(t, err)
 	azureConfigs, err := vkey.CompileProviderConfigs(vkey.VKDirect, []vkey.ProviderConfig{{Provider: kinds.ProviderAzure, AllowedModels: []string{"*"}}})
@@ -238,6 +244,7 @@ func newResponsesGateway(t testing.TB) *responsesGateway {
 	g.KeyCache.LoadVirtualKeys([]*vkey.VirtualKey{
 		{ID: "vk-resp", Key: key, IsActive: true, ClientID: "acme", BudgetID: "b-resp", ProviderConfigs: openaiConfigs},
 		{ID: "vk-azure", Key: azureKey, IsActive: true, ClientID: "acme", BudgetID: "b-resp", ProviderConfigs: azureConfigs},
+		{ID: "vk-other", Key: otherKey, IsActive: true, ClientID: "globex", BudgetID: "b-resp", ProviderConfigs: openaiConfigs},
 	})
 
 	cred := func(id string, provider kinds.Provider) *credential.Credential {
@@ -274,12 +281,14 @@ func newResponsesGateway(t testing.TB) *responsesGateway {
 		governance: g, CtxPool: reqctx.NewDiffractLLMContextPool(), HookEngine: engine,
 		ModelCatalog: catalog, CredentialPlane: plane, selectionEngine: selection.NewSelectionEngine(plane),
 		ProviderRegistry: registry,
+		// Most tests here send provider ids with the pin, as before sealed ids; TestResponsesSealedIDs turns this off.
+		responseIDs: responseIDPolicy{sealer: testSealer(t), allowUnmanaged: true},
 	}
 	h, err := ds.routeHandlers()
 	require.NoError(t, err)
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	return &responsesGateway{srv: srv, handler: h, up: up, hook: hook, gov: g, catalog: catalog, key: key, azureKey: azureKey}
+	return &responsesGateway{srv: srv, handler: h, up: up, hook: hook, gov: g, catalog: catalog, ds: ds, key: key, otherKey: otherKey, azureKey: azureKey}
 }
 
 func (gw *responsesGateway) do(t *testing.T, method, path, key, credential, body string) (int, http.Header, []byte) {
@@ -331,7 +340,7 @@ func TestResponses(t *testing.T) {
 		for _, path := range []string{"/openai/v1/responses", "/openai/responses"} {
 			code, _, body := gw.do(t, http.MethodPost, path, gw.key, "", createBody)
 			require.Equal(t, http.StatusOK, code, path)
-			assert.Equal(t, upstreamResponse, string(body), "the client gets OpenAI's bytes")
+			assert.Equal(t, upstreamResponse, providerIDs(t, body), "the client gets OpenAI's bytes, with the id sealed")
 
 			method, upPath, _, auth, upBody := gw.up.last()
 			assert.Equal(t, http.MethodPost, method)
@@ -376,7 +385,7 @@ func TestResponses(t *testing.T) {
 		code, header, body := gw.do(t, http.MethodPost, "/openai/v1/responses", gw.key, "", `{"model":"openai/gpt-4o","input":"hi","stream":true}`)
 		require.Equal(t, http.StatusOK, code)
 		assert.Equal(t, "text/event-stream", header.Get("Content-Type"))
-		assert.Equal(t, upstreamStream, string(body))
+		assert.Equal(t, upstreamStream, providerIDs(t, body))
 		assert.NotContains(t, string(body), "[DONE]")
 
 		c := gw.hook.next(t)
@@ -634,4 +643,150 @@ func TestResponsesReturnTheServedCredential(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, code)
 	assert.Empty(t, header.Get(reqctx.HeaderCredentialID), "error before selection")
 	gw.hook.next(t)
+}
+
+func testSealer(t testing.TB) *sealedid.Sealer {
+	t.Helper()
+	s, err := sealedid.New([]byte("12345678901234567890123456789012"))
+	require.NoError(t, err)
+	return s
+}
+
+// providerIDs puts the provider's id back in place of each sealed id.
+func providerIDs(t *testing.T, body []byte) string {
+	t.Helper()
+	s := testSealer(t)
+	return regexp.MustCompile(`resp_dx1[A-Za-z0-9_-]+`).ReplaceAllStringFunc(string(body), func(id string) string {
+		ref, err := s.Open(sealedid.Response, id)
+		require.NoError(t, err)
+		return ref.ObjectID
+	})
+}
+
+// TestResponsesSealedIDs: a response id is sealed with its credential and its creator; only the creator can use
+// it, with no pin header.
+func TestResponsesSealedIDs(t *testing.T) {
+	gw := newResponsesGateway(t)
+	gw.ds.responseIDs.allowUnmanaged = false // the default
+
+	code, header, body := gw.do(t, http.MethodPost, "/openai/v1/responses", gw.key, "", `{"model":"openai/gpt-4o","input":"hi"}`)
+	require.Equal(t, http.StatusOK, code)
+	node, err := sonic.Get(body, "id")
+	require.NoError(t, err)
+	sealed, err := node.String()
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(sealed, "resp_dx1"), sealed)
+	assert.NotContains(t, string(body), `"resp_1"`)
+	cred := header.Get(reqctx.HeaderCredentialID)
+	assert.Equal(t, "resp_1", gw.hook.next(t).tools[0].ResponseID, "the request log keeps the provider's id")
+
+	t.Run("the creator uses it without a pin", func(t *testing.T) {
+		code, _, body := gw.do(t, http.MethodGet, "/openai/v1/responses/"+sealed, gw.key, "", "")
+		require.Equal(t, http.StatusOK, code)
+		_, path, _, auth, _ := gw.up.last()
+		assert.Equal(t, "/v1/responses/resp_1", path)
+		assert.Equal(t, "Bearer sk-"+cred, auth, "the credential inside the id serves it")
+		assert.Contains(t, string(body), `"id":"`+sealed+`"`)
+		assert.Equal(t, cred, gw.hook.next(t).credential)
+
+		code, _, body = gw.do(t, http.MethodDelete, "/openai/v1/responses/"+sealed, gw.key, "", "")
+		require.Equal(t, http.StatusOK, code)
+		assert.JSONEq(t, `{"id":"`+sealed+`","object":"response","deleted":true}`, string(body))
+		gw.hook.next(t)
+
+		code, _, _ = gw.do(t, http.MethodGet, "/openai/v1/responses/"+sealed+"/input_items", gw.key, "", "")
+		require.Equal(t, http.StatusOK, code)
+		_, path, _, _, _ = gw.up.last()
+		assert.Equal(t, "/v1/responses/resp_1/input_items", path)
+		gw.hook.next(t)
+	})
+
+	t.Run("previous_response_id reaches the provider as its own id", func(t *testing.T) {
+		code, _, body := gw.do(t, http.MethodPost, "/openai/v1/responses", gw.key, "", `{"model":"openai/gpt-4o","previous_response_id":"`+sealed+`","input":"and tomorrow?"}`)
+		require.Equal(t, http.StatusOK, code, string(body))
+		_, _, _, auth, sent := gw.up.last()
+		assert.Contains(t, string(sent), `"previous_response_id":"resp_1"`)
+		assert.NotContains(t, string(sent), sealed)
+		assert.Equal(t, "Bearer sk-"+cred, auth)
+		gw.hook.next(t)
+
+		code, _, _ = gw.do(t, http.MethodPost, "/openai/v1/responses/compact", gw.key, "", `{"model":"openai/gpt-4o","previous_response_id":"`+sealed+`"}`)
+		require.Equal(t, http.StatusOK, code)
+		_, _, _, _, sent = gw.up.last()
+		assert.Contains(t, string(sent), `"previous_response_id":"resp_1"`)
+		gw.hook.next(t)
+	})
+
+	t.Run("another key gets 404", func(t *testing.T) {
+		for name, tc := range map[string]struct{ method, path, body string }{
+			"retrieve":             {http.MethodGet, "/openai/v1/responses/" + sealed, ""},
+			"delete":               {http.MethodDelete, "/openai/v1/responses/" + sealed, ""},
+			"previous_response_id": {http.MethodPost, "/openai/v1/responses", `{"model":"openai/gpt-4o","previous_response_id":"` + sealed + `","input":"x"}`},
+		} {
+			code, _, out := gw.do(t, tc.method, tc.path, gw.otherKey, "", tc.body)
+			assert.Equal(t, http.StatusNotFound, code, name)
+			assert.Contains(t, string(out), "not found", name)
+			assert.Equal(t, errs.CodeObjectNotFound, gw.hook.next(t).errCode, name)
+		}
+	})
+
+	t.Run("refusals", func(t *testing.T) {
+		otherCred := map[string]string{"cred-a": "cred-b", "cred-b": "cred-a"}[cred]
+		for name, tc := range map[string]struct {
+			path, pin string
+			status    int
+			param     string
+		}{
+			"a provider id":   {"/openai/v1/responses/resp_1", "cred-a", http.StatusForbidden, "response_id"},
+			"a damaged id":    {"/openai/v1/responses/" + sealed[:len(sealed)-4] + "AAAA", "", http.StatusNotFound, ""},
+			"a different pin": {"/openai/v1/responses/" + sealed, otherCred, http.StatusBadRequest, reqctx.HeaderCredentialID},
+		} {
+			code, _, out := gw.do(t, http.MethodGet, tc.path, gw.key, tc.pin, "")
+			assert.Equal(t, tc.status, code, name)
+			if tc.param != "" {
+				assert.Contains(t, string(out), `"param":"`+tc.param+`"`, name)
+			}
+			gw.hook.next(t)
+		}
+		code, _, _ := gw.do(t, http.MethodPost, "/openai/v1/responses", gw.key, "cred-a", `{"model":"openai/gpt-4o","previous_response_id":"resp_1","input":"x"}`)
+		assert.Equal(t, http.StatusForbidden, code, "a provider id in previous_response_id")
+		gw.hook.next(t)
+	})
+
+	t.Run("a stream carries one sealed id", func(t *testing.T) {
+		code, _, body := gw.do(t, http.MethodPost, "/openai/v1/responses", gw.key, "", `{"model":"openai/gpt-4o","input":"hi","stream":true}`)
+		require.Equal(t, http.StatusOK, code)
+		assert.NotContains(t, string(body), `"resp_s"`)
+		ids := regexp.MustCompile(`"id":"(resp_dx1[^"]+)"`).FindAllStringSubmatch(string(body), -1)
+		require.Len(t, ids, 2, "response.created and response.completed")
+		assert.Equal(t, ids[0][1], ids[1][1])
+		assert.Equal(t, "resp_s", gw.hook.next(t).tools[0].ResponseID)
+	})
+}
+
+// TestSetResponseIDs: ids are set by name, so the same text elsewhere in the answer is left alone.
+func TestSetResponseIDs(t *testing.T) {
+	for name, tc := range map[string]struct{ raw, at, id, previous, want string }{
+		"answer":                 {`{"id":"resp_1","previous_response_id":"resp_0","output":[{"text":"resp_1"}]}`, "", "S1", "S0", `{"id":"S1","previous_response_id":"S0","output":[{"text":"resp_1"}]}`},
+		"no previous field":      {`{"id":"resp_1"}`, "", "S1", "S0", `{"id":"S1"}`},
+		"only the previous id":   {`{"id":"resp_1","previous_response_id":"resp_0"}`, "", "", "S0", `{"id":"resp_1","previous_response_id":"S0"}`},
+		"stream event":           {`{"type":"response.created","response":{"id":"resp_1","previous_response_id":"resp_0"}}`, "response", "S1", "S0", `{"type":"response.created","response":{"id":"S1","previous_response_id":"S0"}}`},
+		"event without response": {`{"type":"response.output_text.delta","delta":"resp_1"}`, "response", "S1", "", `{"type":"response.output_text.delta","delta":"resp_1"}`},
+		"nothing to set":         {`{"id":"resp_1"}`, "", "", "", `{"id":"resp_1"}`},
+		"not json":               {`not json`, "", "S1", "", `not json`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.want, string(setResponseIDs([]byte(tc.raw), tc.at, tc.id, tc.previous)))
+		})
+	}
+}
+
+func BenchmarkSetResponseIDs(b *testing.B) {
+	raw := []byte(`{"id":"resp_0cbf836efd701c1b016b1da8667b7c87d19617c01166943dc9","object":"response","status":"completed",` +
+		`"previous_response_id":"resp_0cbf836efd701c1b016b1da8667b7c87d19617c01166943dc8","output":[{"type":"message","content":` +
+		`[{"type":"output_text","text":"` + strings.Repeat("lorem ipsum ", 700) + `"}]}],"usage":{"input_tokens":12,"output_tokens":1400}}`)
+	b.ReportAllocs()
+	for b.Loop() {
+		setResponseIDs(raw, "", "resp_dx1-sealed", "resp_dx1-previous")
+	}
 }

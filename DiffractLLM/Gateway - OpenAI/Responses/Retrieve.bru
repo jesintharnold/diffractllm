@@ -12,7 +12,6 @@ get {
 
 headers {
   Authorization: {{DIFFRACTLLM-TOKEN}}
-  x-diffract-credential-id: {{CREDENTIAL_ID}}
 }
 
 tests {
@@ -28,9 +27,9 @@ settings {
 }
 
 docs {
-  Reads a stored response. There is no model, so the pinned credential decides the provider.
+  Reads a stored response. There is no model: the credential inside the sealed id decides the provider.
   
-  - The pin header is always required.
+  - No pin header: the sealed id from Create carries the credential. Another virtual key gets 404.
   - Not billed: no price lookup, no budget check, no tool calls recorded.
   - The query string is forwarded as it is (for example `include[]=...`). `stream=true` gets 400.
 }

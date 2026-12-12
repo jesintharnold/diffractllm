@@ -40,6 +40,7 @@ governance:
   budget_flush_interval: 10s   
   usage_flush_interval: 10s    
   usage_buffer_size: 100000
+  allow_unmanaged_response_ids: false # true: serve response ids this gateway did not issue, with the pin header
 
 metrics_engine:
   enabled: true

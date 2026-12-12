@@ -353,7 +353,7 @@ func TestAzureResponsesCompact(t *testing.T) {
 func TestAzureStoredResponseCalls(t *testing.T) {
 	az, p := newFakeAzure(t), newProvider(t)
 	cred := azureCred(az.srv.URL)
-	obj := &kinds.DiffractLLMResponsesObjectRequest{ResponseID: "resp_az1", RawQuery: "include%5B%5D=reasoning.encrypted_content"}
+	obj := &kinds.DiffractLLMResponsesObjectRequest{UpstreamResponseID: "resp_az1", RawQuery: "include%5B%5D=reasoning.encrypted_content"}
 
 	for _, tc := range []struct {
 		name, method, path, query, want string

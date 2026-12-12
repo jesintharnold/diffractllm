@@ -13,7 +13,6 @@ post {
 headers {
   Authorization: {{DIFFRACTLLM-TOKEN}}
   Content-Type: application/json
-  x-diffract-credential-id: {{CREDENTIAL_ID}}
 }
 
 body:json {
@@ -30,9 +29,10 @@ settings {
 }
 
 docs {
-  Continues a stored response (run Create first). OpenAI reads the earlier turns from its store,
+  Continues a stored response (run Create first). The provider reads the earlier turns from its store,
   so this request must use the credential that created `RESPONSE_ID`.
   
-  The pin header is required: `previous_response_id` is stored state. The same rule applies to
-  `conversation`, and to `reasoning` or `compaction` input items with `encrypted_content`.
+  No pin header: the sealed `previous_response_id` names that credential, and the gateway sends the
+  provider its own id. `conversation` and `reasoning` or `compaction` input items with
+  `encrypted_content` still need the pin header.
 }

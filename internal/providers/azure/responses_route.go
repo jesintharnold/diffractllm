@@ -21,7 +21,7 @@ var (
 )
 
 func (ap *AzureProvider) Responses(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMResponsesRequest, cred *credential.Credential) (*kinds.DiffractLLMResponsesResponse, *errs.DiffractLLMError) {
-	cfg, derr := ap.responsesCall(rctx, cred, http.MethodPost, "", "", req.Raw, false)
+	cfg, derr := ap.responsesCall(rctx, cred, http.MethodPost, "", "", req.Raw, req.UpstreamPreviousResponseID, false)
 	if derr != nil {
 		return nil, derr
 	}
@@ -29,7 +29,7 @@ func (ap *AzureProvider) Responses(rctx *reqctx.DiffractLLMContext, req *kinds.D
 }
 
 func (ap *AzureProvider) ResponsesStream(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMResponsesRequest, cred *credential.Credential) (<-chan *kinds.DiffractLLMResponsesStreamResponse, *errs.DiffractLLMError) {
-	cfg, derr := ap.responsesCall(rctx, cred, http.MethodPost, "", "", req.Raw, true)
+	cfg, derr := ap.responsesCall(rctx, cred, http.MethodPost, "", "", req.Raw, req.UpstreamPreviousResponseID, true)
 	if derr != nil {
 		return nil, derr
 	}
@@ -43,7 +43,7 @@ func (ap *AzureProvider) ResponsesInputTokens(rctx *reqctx.DiffractLLMContext, _
 }
 
 func (ap *AzureProvider) ResponsesCompact(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMResponsesModelRequest, cred *credential.Credential) (*kinds.DiffractLLMResponsesCompactResponse, *errs.DiffractLLMError) {
-	cfg, derr := ap.responsesCall(rctx, cred, http.MethodPost, "", "", req.Raw, false)
+	cfg, derr := ap.responsesCall(rctx, cred, http.MethodPost, "", "", req.Raw, req.UpstreamPreviousResponseID, false)
 	if derr != nil {
 		return nil, derr
 	}
@@ -51,19 +51,19 @@ func (ap *AzureProvider) ResponsesCompact(rctx *reqctx.DiffractLLMContext, req *
 }
 
 func (ap *AzureProvider) ResponsesRetrieve(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMResponsesObjectRequest, cred *credential.Credential) (*kinds.DiffractLLMResponsesPassthrough, *errs.DiffractLLMError) {
-	return ap.responsesObject(rctx, cred, http.MethodGet, req.ResponseID, req.RawQuery)
+	return ap.responsesObject(rctx, cred, http.MethodGet, req.UpstreamResponseID, req.RawQuery)
 }
 
 func (ap *AzureProvider) ResponsesDelete(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMResponsesObjectRequest, cred *credential.Credential) (*kinds.DiffractLLMResponsesPassthrough, *errs.DiffractLLMError) {
-	return ap.responsesObject(rctx, cred, http.MethodDelete, req.ResponseID, "")
+	return ap.responsesObject(rctx, cred, http.MethodDelete, req.UpstreamResponseID, "")
 }
 
 func (ap *AzureProvider) ResponsesInputItems(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMResponsesObjectRequest, cred *credential.Credential) (*kinds.DiffractLLMResponsesPassthrough, *errs.DiffractLLMError) {
-	return ap.responsesObject(rctx, cred, http.MethodGet, req.ResponseID, req.RawQuery)
+	return ap.responsesObject(rctx, cred, http.MethodGet, req.UpstreamResponseID, req.RawQuery)
 }
 
 func (ap *AzureProvider) responsesObject(rctx *reqctx.DiffractLLMContext, cred *credential.Credential, method, responseID, rawQuery string) (*kinds.DiffractLLMResponsesPassthrough, *errs.DiffractLLMError) {
-	cfg, derr := ap.responsesCall(rctx, cred, method, responseID, rawQuery, nil, false)
+	cfg, derr := ap.responsesCall(rctx, cred, method, responseID, rawQuery, nil, "", false)
 	if derr != nil {
 		return nil, derr
 	}
@@ -74,7 +74,7 @@ func (ap *AzureProvider) responsesObject(rctx *reqctx.DiffractLLMContext, cred *
 // response id and the client's query, and the client body with model set to the alias's deployment (nil for
 // calls with no body). Always the v1 path: Azure has no deployment-style route for Responses, so an alias's
 // route_style and api_version apply to chat only.
-func (ap *AzureProvider) responsesCall(rctx *reqctx.DiffractLLMContext, cred *credential.Credential, method, responseID, rawQuery string, raw []byte, stream bool) (*openai.ResponsesCallConfig, *errs.DiffractLLMError) {
+func (ap *AzureProvider) responsesCall(rctx *reqctx.DiffractLLMContext, cred *credential.Credential, method, responseID, rawQuery string, raw []byte, previousResponseID string, stream bool) (*openai.ResponsesCallConfig, *errs.DiffractLLMError) {
 	if cred == nil || cred.Settings.Azure == nil {
 		return nil, errs.NewInternalError("azure-provider", "azure credential settings are required", nil)
 	}
@@ -92,7 +92,7 @@ func (ap *AzureProvider) responsesCall(rctx *reqctx.DiffractLLMContext, cred *cr
 		if protocol := alias.Protocol(rctx.Modelkey.ModelName); protocol != credential.ProtocolOpenAI {
 			return nil, unsupportedProtocol(protocol)
 		}
-		body, derr := openai.BuildResponsesPayload(raw, alias.ModelID)
+		body, derr := openai.BuildResponsesPayload(raw, alias.ModelID, previousResponseID)
 		if derr != nil {
 			return nil, derr
 		}

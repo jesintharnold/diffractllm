@@ -12,7 +12,6 @@ delete {
 
 headers {
   Authorization: {{DIFFRACTLLM-TOKEN}}
-  x-diffract-credential-id: {{CREDENTIAL_ID}}
 }
 
 tests {
@@ -30,5 +29,5 @@ settings {
 docs {
   Deletes a stored response. Run it last: after it, Retrieve returns 404 from OpenAI.
   
-  The pin header is always required. Not billed.
+  The id is the sealed id from Create: it names the credential, so no pin header is needed. Another virtual key gets 404 for it. Not billed.
 }

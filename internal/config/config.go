@@ -88,11 +88,12 @@ type MetricsEngineConfig struct {
 }
 
 type GovernanceConfig struct {
-	VKeySyncInterval    time.Duration `mapstructure:"vkey_sync_interval"`
-	BudgetSyncInterval  time.Duration `mapstructure:"budget_sync_interval"`
-	BudgetFlushInterval time.Duration `mapstructure:"budget_flush_interval"`
-	UsageFlushInterval  time.Duration `mapstructure:"usage_flush_interval"`
-	UsageBufferSize     int           `mapstructure:"usage_buffer_size"`
+	VKeySyncInterval          time.Duration `mapstructure:"vkey_sync_interval"`
+	BudgetSyncInterval        time.Duration `mapstructure:"budget_sync_interval"`
+	BudgetFlushInterval       time.Duration `mapstructure:"budget_flush_interval"`
+	UsageFlushInterval        time.Duration `mapstructure:"usage_flush_interval"`
+	UsageBufferSize           int           `mapstructure:"usage_buffer_size"`
+	AllowUnmanagedResponseIDs bool          `mapstructure:"allow_unmanaged_response_ids"`
 }
 
 func DefaultGovernance() GovernanceConfig {
@@ -191,6 +192,7 @@ func read() (*GatewayConfig, error) {
 	viper.SetDefault("governance.budget_flush_interval", gov.BudgetFlushInterval.String())
 	viper.SetDefault("governance.usage_flush_interval", gov.UsageFlushInterval.String())
 	viper.SetDefault("governance.usage_buffer_size", gov.UsageBufferSize)
+	viper.SetDefault("governance.allow_unmanaged_response_ids", gov.AllowUnmanagedResponseIDs)
 
 	viper.SetDefault("metrics_engine.enabled", true)
 	viper.SetDefault("metrics_engine.dsn", "./data/diffractllm-metrics.duckdb")

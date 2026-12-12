@@ -193,6 +193,12 @@ func (ds *DiffractLLMServer) GenericRequestHandler(w http.ResponseWriter, r *htt
 		return
 	}
 
+	// Sealed response ids name the credential to pin, so they open before selection.
+	if err := ds.openResponseIDs(rctx, dfRequest); err != nil {
+		writeErr(rctx, desc, err)
+		return
+	}
+
 	// Execute Pre call hooks
 	if err := ds.HookEngine.RunPreCallHooks(rctx); err != nil {
 		writeErr(rctx, desc, err)
@@ -206,7 +212,7 @@ func (ds *DiffractLLMServer) GenericRequestHandler(w http.ResponseWriter, r *htt
 		writeErr(rctx, desc, err)
 		return
 	}
-	// Stored responses live under this credential; the client pins it on later calls.
+	// The credential that served the call; the sealed response id carries it on later calls.
 	rctx.SetHeader(reqctx.HeaderCredentialID, cred.ID)
 
 	// A kind that runs no billed model needs no price: it is served at $0, priced or not.

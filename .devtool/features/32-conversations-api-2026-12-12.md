@@ -5,7 +5,7 @@ priority: "medium"
 assignee: null
 dueDate: null
 created: "2026-12-12T18:28:01.000Z"
-modified: "2026-12-12T18:28:01.000Z"
+modified: "2026-12-12T22:42:15.348Z"
 completedAt: null
 labels: ["P1", "phase-3", "openai", "responses"]
 order: "a5"
@@ -21,9 +21,11 @@ Responses can keep state in a conversation (`conversation` parameter) instead of
 
 ## What
 - Routes (pinned, not billed): create, get, update, delete; items list, create, get, delete.
-- Create has no model: require the pin (else 400). F5 records the owner.
-- Every other route: F5 owner check on conversation_id.
-- A Responses create with `conversation`: F5 owner check; refused on bridged models (2.5).
+- Create has no model: require the pin (else 400). Seal the conversation id (a new `sealedid` family for
+  `conv_`), as F5 does for responses.
+- Every other route: open the sealed conversation_id (owner check and credential pin).
+- A Responses create with `conversation`: open the sealed id, which drops the pin-header rule for it;
+  refused on bridged models (2.5).
 - OpenAI only. **Azure does not serve it** (live 404, V2): do not implement ConversationsProvider.
 
 ## Done when

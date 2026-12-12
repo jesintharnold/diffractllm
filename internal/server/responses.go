@@ -1,8 +1,11 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 
+	"github.com/bytedance/sonic"
+	"github.com/bytedance/sonic/ast"
 	"go.uber.org/zap"
 
 	"diffractllm/internal/catalog"
@@ -10,10 +13,111 @@ import (
 	"diffractllm/internal/core/kinds"
 	"diffractllm/internal/core/reqctx"
 	"diffractllm/internal/credential"
+	"diffractllm/internal/governance/sealedid"
 	"diffractllm/internal/providers"
 )
 
-const responsesEndpoint = "/v1/responses"
+const (
+	responsesEndpoint = "/v1/responses"
+	pinRequired       = "conversation and encrypted input items need this header, set to the id of the credential that created them"
+)
+
+// responseIDPolicy is read once at start, as the other governance settings are.
+type responseIDPolicy struct {
+	sealer         *sealedid.Sealer
+	allowUnmanaged bool // serve ids the gateway did not issue, with the pin header
+}
+
+// openResponseIDs runs after parsing and before selection: it opens the sealed id the request names, checks
+// that the caller created it, and pins its credential. Stored state still unpinned after that needs the header.
+func (ds *DiffractLLMServer) openResponseIDs(rctx *reqctx.DiffractLLMContext, dfRequest any) *errs.DiffractLLMError {
+	var refs *kinds.ResponsesStateRefs
+	var raw []byte
+	switch req := dfRequest.(type) {
+	case *kinds.DiffractLLMResponsesObjectRequest:
+		id, err := ds.openResponseID(rctx, "response_id", req.ResponseID)
+		if err == nil {
+			req.UpstreamResponseID = id
+		}
+		return err
+	case *kinds.DiffractLLMResponsesRequest:
+		refs, raw = &req.ResponsesStateRefs, req.Raw
+	case *kinds.DiffractLLMResponsesModelRequest:
+		refs, raw = &req.ResponsesStateRefs, req.Raw
+	default:
+		return nil
+	}
+	if prev := refs.PreviousResponseID; prev != nil && *prev != "" {
+		id, err := ds.openResponseID(rctx, "previous_response_id", *prev)
+		if err != nil {
+			return err
+		}
+		if id != *prev {
+			refs.UpstreamPreviousResponseID = id
+		}
+	}
+	if rctx.RequestedCredentialID == "" && refs.HasStoredState(raw) {
+		return errs.NewInvalidParameter(reqctx.HeaderCredentialID, pinRequired)
+	}
+	return nil
+}
+
+// openResponseID returns the provider's id. Another key's response and a damaged id get the same 404, so the
+// caller learns nothing about responses it did not create.
+func (ds *DiffractLLMServer) openResponseID(rctx *reqctx.DiffractLLMContext, param, id string) (string, *errs.DiffractLLMError) {
+	ref, err := ds.responseIDs.sealer.Open(sealedid.Response, id)
+	switch {
+	case errors.Is(err, sealedid.ErrNotSealed):
+		if ds.responseIDs.allowUnmanaged {
+			return id, nil
+		}
+		return "", errs.NewUnmanagedObjectID(param, id)
+	case err != nil, ref.VirtualKeyID != rctx.VirtualKeyID:
+		return "", errs.NewObjectNotFound("Response", id)
+	}
+	if pin := rctx.RequestedCredentialID; pin != "" && pin != ref.CredentialID {
+		return "", errs.NewInvalidParameter(reqctx.HeaderCredentialID, "the response lives under another credential; leave this header out")
+	}
+	rctx.RequestedCredentialID = ref.CredentialID
+	return ref.ObjectID, nil
+}
+
+func (ds *DiffractLLMServer) sealResponseID(rctx *reqctx.DiffractLLMContext, cred *credential.Credential, providerID string) string {
+	if providerID == "" {
+		return ""
+	}
+	return ds.responseIDs.sealer.Seal(sealedid.Response, sealedid.Ref{ObjectID: providerID, CredentialID: cred.ID, VirtualKeyID: rctx.VirtualKeyID})
+}
+
+// setResponseIDs writes the client's ids into a provider answer by name, as BuildResponsesPayload does for
+// requests: id and previous_response_id at the top, or under at ("response" in a stream event). An empty id
+// leaves its field as it is.
+func setResponseIDs(raw []byte, at, id, previousID string) []byte {
+	if id == "" && previousID == "" {
+		return raw
+	}
+	root, err := sonic.Get(raw)
+	if err != nil {
+		return raw
+	}
+	obj := &root
+	if at != "" {
+		if obj = root.Get(at); !obj.Exists() {
+			return raw
+		}
+	}
+	if id != "" {
+		_, _ = obj.Set("id", ast.NewString(id))
+	}
+	if previousID != "" && obj.Get("previous_response_id").Exists() {
+		_, _ = obj.Set("previous_response_id", ast.NewString(previousID))
+	}
+	out, err := root.MarshalJSON()
+	if err != nil {
+		return raw
+	}
+	return out
+}
 
 // responses serves every Responses endpoint as a passthrough: the client gets the provider's bytes, and usage and
 // tool calls are read on the way for billing and audit. A provider without the Responses interfaces gets a 400 (D7);
@@ -41,14 +145,28 @@ func (ds *DiffractLLMServer) responses(
 	var err *errs.DiffractLLMError
 	switch req := dfRequest.(type) {
 	case *kinds.DiffractLLMResponsesObjectRequest:
+		var pass *kinds.DiffractLLMResponsesPassthrough
 		switch rctx.RequestKind {
 		case kinds.ResponsesDeleteRequest:
-			res, err = lp.ResponsesDelete(rctx, req, cred)
+			pass, err = lp.ResponsesDelete(rctx, req, cred)
 		case kinds.ResponsesInputItemsRequest:
-			res, err = lp.ResponsesInputItems(rctx, req, cred)
+			pass, err = lp.ResponsesInputItems(rctx, req, cred)
 		default:
-			res, err = lp.ResponsesRetrieve(rctx, req, cred)
+			pass, err = lp.ResponsesRetrieve(rctx, req, cred)
 		}
+		// The answer names the id the client sent; a retrieved response's previous id is sealed fresh.
+		// input_items lists item ids only. An unmanaged id keeps the provider's ids.
+		if err == nil && req.UpstreamResponseID != req.ResponseID && rctx.RequestKind != kinds.ResponsesInputItemsRequest {
+			previousID := ""
+			if rctx.RequestKind == kinds.ResponsesRetrieveRequest {
+				if prev, perr := sonic.Get(pass.Raw, "previous_response_id"); perr == nil {
+					p, _ := prev.String()
+					previousID = ds.sealResponseID(rctx, cred, p)
+				}
+			}
+			pass.Raw = setResponseIDs(pass.Raw, "", req.ResponseID, previousID)
+		}
+		res = pass
 
 	case *kinds.DiffractLLMResponsesModelRequest:
 		if rctx.RequestKind == kinds.ResponsesInputTokensRequest {
@@ -62,12 +180,18 @@ func (ds *DiffractLLMServer) responses(
 		res, err = compacted, cerr
 
 	case *kinds.DiffractLLMResponsesRequest:
+		// A created response gets a sealed id and names the previous id as the client sent it.
+		previousID := ""
+		if req.PreviousResponseID != nil {
+			previousID = *req.PreviousResponseID
+		}
 		if !req.IsStreaming() {
 			created, cerr := rp.Responses(rctx, req, cred)
 			if cerr == nil {
 				rctx.ToolInvocations = kinds.ToolInvocationsFromItems(created.ID, created.Output)
 				rctx.Usage = created.Usage
 				rctx.Usage.AddToolUsage(created.ToolUsage, rctx.ToolInvocations, req.Tools)
+				created.Raw = setResponseIDs(created.Raw, "", ds.sealResponseID(rctx, cred, created.ID), previousID)
 			}
 			res, err = created, cerr
 			break
@@ -92,7 +216,7 @@ func (ds *DiffractLLMServer) responses(
 		rctx.Flush()
 
 		ctx := rctx.Context()
-		responseID := ""
+		responseID, sealedID := "", ""
 		for ev := range events {
 			if ctx.Err() != nil {
 				break
@@ -102,6 +226,9 @@ func (ds *DiffractLLMServer) responses(
 			}
 			if r := ev.Response; r != nil {
 				if r.ID != "" {
+					if responseID == "" {
+						sealedID = ds.sealResponseID(rctx, cred, r.ID)
+					}
 					responseID = r.ID
 				}
 				if r.Usage != nil {
@@ -118,6 +245,9 @@ func (ds *DiffractLLMServer) responses(
 					rctx.Mark(reqctx.StageFirstToken)
 				}
 				rctx.StreamChunks++
+				if ev.Type.CarriesResponse() {
+					ev.Raw = setResponseIDs(ev.Raw, "response", sealedID, previousID)
+				}
 				event, payload := desc.FromDiffractStream(ev)
 				werr = writeSSE(rctx, event, payload)
 			} else if ev.Error != nil {

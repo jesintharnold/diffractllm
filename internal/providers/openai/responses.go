@@ -69,15 +69,9 @@ type OpenAIResponsesResponse struct {
 	ToolUsage *OpenAIResponsesToolUsage   `json:"tool_usage,omitempty"`
 }
 
-const pinRequired = "previous_response_id, conversation and encrypted input items need this header, set to the id of the credential that created them"
-
-// ToDMResponsesRequest returns the IR, or a *errs.DiffractLLMError for a request this gateway cannot serve yet.
 func ToDMResponsesRequest(req *kinds.DiffractLLMResponsesRequest, rctx *reqctx.DiffractLLMContext) any {
 	if req.IsBackground() {
 		return errs.NewInvalidParameter("background", "background responses are not supported yet")
-	}
-	if rctx.RequestedCredentialID == "" && req.HasStoredState(rctx.BodyBytes) {
-		return errs.NewInvalidParameter(reqctx.HeaderCredentialID, pinRequired)
 	}
 	rctx.RequestedModel = req.Model
 	req.Raw = rctx.BodyBytes
@@ -85,9 +79,6 @@ func ToDMResponsesRequest(req *kinds.DiffractLLMResponsesRequest, rctx *reqctx.D
 }
 
 func ToDMResponsesModelRequest(req *kinds.DiffractLLMResponsesModelRequest, rctx *reqctx.DiffractLLMContext) any {
-	if rctx.RequestedCredentialID == "" && req.HasStoredState(rctx.BodyBytes) {
-		return errs.NewInvalidParameter(reqctx.HeaderCredentialID, pinRequired)
-	}
 	rctx.RequestedModel = req.Model
 	req.Raw = rctx.BodyBytes
 	return req
@@ -102,9 +93,11 @@ func ToDMResponsesObjectRequest(rctx *reqctx.DiffractLLMContext) any {
 	if query.Get("stream") == "true" {
 		return errs.NewInvalidParameter("stream", "streaming a stored response is not supported yet")
 	}
+	id := rctx.Request.PathValue("response_id")
 	return &kinds.DiffractLLMResponsesObjectRequest{
-		ResponseID: rctx.Request.PathValue("response_id"),
-		RawQuery:   rctx.Request.URL.RawQuery,
+		ResponseID:         id,
+		UpstreamResponseID: id, // the open step replaces it when the id is sealed
+		RawQuery:           rctx.Request.URL.RawQuery,
 	}
 }
 
@@ -161,7 +154,6 @@ func (r *OpenAIResponsesResponse) ToDMResponsesResponse() *kinds.DiffractLLMResp
 	return out
 }
 
-// parseResponsesResponse never fails: a body the IR cannot read loses only its usage and tool calls (D14).
 func parseResponsesResponse(body []byte) *kinds.DiffractLLMResponsesResponse {
 	var wire OpenAIResponsesResponse
 	if err := sonic.Unmarshal(body, &wire); err != nil {
@@ -173,8 +165,7 @@ func parseResponsesResponse(body []byte) *kinds.DiffractLLMResponsesResponse {
 	return out
 }
 
-// BuildResponsesPayload replaces only the top-level model; every other value keeps its bytes.
-func BuildResponsesPayload(raw []byte, model string) ([]byte, *errs.DiffractLLMError) {
+func BuildResponsesPayload(raw []byte, model, previousResponseID string) ([]byte, *errs.DiffractLLMError) {
 	if len(raw) == 0 {
 		return nil, errs.NewInvalidRequestBody("responses request body is empty", nil)
 	}
@@ -182,11 +173,20 @@ func BuildResponsesPayload(raw []byte, model string) ([]byte, *errs.DiffractLLME
 	if err != nil {
 		return nil, errs.NewInvalidRequestBody("parsing responses request", err)
 	}
-	if current, err := root.Get("model").StrictString(); err == nil && current == model {
+	current, err := root.Get("model").StrictString()
+	sameModel := err == nil && current == model
+	if sameModel && previousResponseID == "" {
 		return raw, nil
 	}
-	if _, err := root.Set("model", ast.NewString(model)); err != nil {
-		return nil, errs.NewInvalidRequestBody("setting upstream model", err)
+	if !sameModel {
+		if _, err := root.Set("model", ast.NewString(model)); err != nil {
+			return nil, errs.NewInvalidRequestBody("setting upstream model", err)
+		}
+	}
+	if previousResponseID != "" {
+		if _, err := root.Set("previous_response_id", ast.NewString(previousResponseID)); err != nil {
+			return nil, errs.NewInvalidRequestBody("setting previous_response_id", err)
+		}
 	}
 	body, err := root.MarshalJSON()
 	if err != nil {
@@ -244,7 +244,6 @@ func HandleResponsesPassthrough(rctx *reqctx.DiffractLLMContext, transport *tran
 	return &kinds.DiffractLLMResponsesPassthrough{Raw: body}, nil
 }
 
-// HandleResponsesCompact reads only usage: the compacted output is history and is skipped by sonic.
 func HandleResponsesCompact(rctx *reqctx.DiffractLLMContext, transport *transportpkg.DiffractLLMTransport, cfg *ResponsesCallConfig) (*kinds.DiffractLLMResponsesCompactResponse, *errs.DiffractLLMError) {
 	body, derr := callResponsesUpstream(rctx, transport, cfg)
 	if derr != nil {
@@ -276,8 +275,6 @@ type openAIResponsesStreamItem struct {
 	Item *OpenAIResponsesItemHeader `json:"item"`
 }
 
-// openAIResponsesStreamResponse reads the created and terminal events; output is skipped (items come from
-// the output_item events).
 type openAIResponsesStreamResponse struct {
 	Response struct {
 		ID        string                    `json:"id"`
@@ -289,13 +286,11 @@ type openAIResponsesStreamResponse struct {
 	} `json:"response"`
 }
 
-// openAIResponsesStreamError reads the "error" event: flat today, nested in older versions.
 type openAIResponsesStreamError struct {
 	openAIResponsesErrorBody
 	Error *openAIResponsesErrorBody `json:"error,omitempty"`
 }
 
-// OpenAIResponsesStreamErrorFrame is the "error" event the gateway writes when it ends a stream itself.
 type OpenAIResponsesStreamErrorFrame struct {
 	Type    string  `json:"type"`
 	Code    string  `json:"code"`

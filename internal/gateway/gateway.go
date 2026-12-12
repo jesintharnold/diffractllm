@@ -21,6 +21,7 @@ import (
 	"diffractllm/internal/engine/providerplane"
 	"diffractllm/internal/engine/selection"
 	"diffractllm/internal/governance"
+	"diffractllm/internal/governance/sealedid"
 	"diffractllm/internal/logging"
 	"diffractllm/internal/observability"
 	"diffractllm/internal/providers"
@@ -142,6 +143,11 @@ func (gw *gatewayImpl) Initialize() error {
 		gw.catalog, registry, transport, store,
 	)
 	gw.server.SetSettings(reg)
+	sealer, err := sealedid.New([]byte(cfg.ServerConfig.AesPasskey))
+	if err != nil {
+		return fmt.Errorf("server.aes_pass_key: %w", err)
+	}
+	gw.server.SetResponseIDPolicy(sealer, govSettings.Running())
 
 	if mc := cfg.MetricsEngine; mc != nil && mc.Enabled {
 		events := metrics.NewDuckDBStore(context.Background())

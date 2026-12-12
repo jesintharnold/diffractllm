@@ -25,6 +25,8 @@ type ResponsesStreamEventType string
 
 const (
 	ResponsesStreamEventCreated         ResponsesStreamEventType = "response.created"
+	ResponsesStreamEventInProgress      ResponsesStreamEventType = "response.in_progress"
+	ResponsesStreamEventQueued          ResponsesStreamEventType = "response.queued"
 	ResponsesStreamEventCompleted       ResponsesStreamEventType = "response.completed"
 	ResponsesStreamEventIncomplete      ResponsesStreamEventType = "response.incomplete"
 	ResponsesStreamEventFailed          ResponsesStreamEventType = "response.failed"
@@ -37,6 +39,11 @@ func (t ResponsesStreamEventType) IsTerminal() bool {
 	return t == ResponsesStreamEventCompleted || t == ResponsesStreamEventIncomplete || t == ResponsesStreamEventFailed
 }
 
+// CarriesResponse is true for the events whose payload is the whole response object, with its id.
+func (t ResponsesStreamEventType) CarriesResponse() bool {
+	return t == ResponsesStreamEventCreated || t == ResponsesStreamEventInProgress || t == ResponsesStreamEventQueued || t.IsTerminal()
+}
+
 // ResponsesToolRef reads only the tool fields billing needs; sonic skips the rest of each tool.
 type ResponsesToolRef struct {
 	Type              string `json:"type"`
@@ -46,8 +53,10 @@ type ResponsesToolRef struct {
 
 // ResponsesStateRefs names state stored under one upstream credential.
 type ResponsesStateRefs struct {
-	PreviousResponseID *string         `json:"previous_response_id,omitempty"`
+	PreviousResponseID *string         `json:"previous_response_id,omitempty"` // as the client sent it
 	Conversation       json.RawMessage `json:"conversation,omitempty"`
+	// UpstreamPreviousResponseID is the provider's id, opened from the sealed one; "" when the body already holds it.
+	UpstreamPreviousResponseID string `json:"-"`
 }
 
 var encryptedContentKey = []byte(`"encrypted_content"`)
@@ -142,8 +151,9 @@ type DiffractLLMResponsesStreamResponse struct {
 // ---------- retrieve, delete, input_items ----------
 
 type DiffractLLMResponsesObjectRequest struct {
-	ResponseID string
-	RawQuery   string // forwarded as sent
+	ResponseID         string // as the client sent it
+	UpstreamResponseID string // the provider's id, opened from the sealed one
+	RawQuery           string // forwarded as sent
 }
 
 // ---------- input_tokens, compact ----------

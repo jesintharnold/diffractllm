@@ -336,3 +336,26 @@ func NewModelNotFound(id string) *DiffractLLMError {
 		Parameter:     &param,
 	}
 }
+
+func NewObjectNotFound(object, id string) *DiffractLLMError {
+	return &DiffractLLMError{
+		ErrorCategory: ErrorCategoryClient,
+		Code:          CodeObjectNotFound,
+		Message:       fmt.Sprintf("%s with id '%s' not found.", object, id),
+		Type:          "invalid_request_error",
+		StatusCode:    http.StatusNotFound,
+		Component:     "ownership",
+	}
+}
+
+func NewUnmanagedObjectID(parameter, id string) *DiffractLLMError {
+	return &DiffractLLMError{
+		ErrorCategory: ErrorCategoryClient,
+		Code:          CodeForbidden,
+		Message:       fmt.Sprintf("'%s' was not issued by this gateway, so its owner cannot be checked. Use the id the gateway returned.", id),
+		Type:          "permission_error",
+		StatusCode:    http.StatusForbidden,
+		Component:     "ownership",
+		Parameter:     &parameter,
+	}
+}

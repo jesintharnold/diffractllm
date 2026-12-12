@@ -5,7 +5,7 @@ priority: "low"
 assignee: null
 dueDate: null
 created: "2026-12-12T18:28:01.000Z"
-modified: "2026-12-12T18:28:01.000Z"
+modified: "2026-12-12T22:42:15.348Z"
 completedAt: null
 labels: ["later", "phase-5-7"]
 order: "aI"
@@ -19,9 +19,9 @@ order: "aI"
 The rest of the OpenAI surface. After Phase 3 the gateway serves 26 of 80 in-scope OpenAI operations.
 
 ## What
-- Phase 5: files, uploads, batches. Reuse the F5 ledger and the 2.2 settlement (batch billing
+- Phase 5: files, uploads, batches. Reuse F5 sealed ids (new families) and the 2.2 settlement (batch billing
   arrives late).
-- Phase 6: vector stores, containers (F5 owner checks).
+- Phase 6: vector stores, containers (F5 sealed ids).
 - Phase 7: videos.
 - On hold: Realtime, custom voices. Out of scope: org admin, fine-tuning, evals, assistants/threads,
   ChatKit, agents, skills, vaults.

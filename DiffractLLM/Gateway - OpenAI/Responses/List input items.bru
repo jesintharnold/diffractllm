@@ -17,7 +17,6 @@ params:query {
 
 headers {
   Authorization: {{DIFFRACTLLM-TOKEN}}
-  x-diffract-credential-id: {{CREDENTIAL_ID}}
 }
 
 tests {
@@ -36,5 +35,5 @@ docs {
   Lists the input items of a stored response. `limit`, `order`, `after` and `include[]` go to
   OpenAI as they are.
   
-  The pin header is always required. Not billed.
+  The id is the sealed id from Create: it names the credential, so no pin header is needed. Another virtual key gets 404 for it. Not billed.
 }

@@ -5,7 +5,7 @@ priority: "medium"
 assignee: null
 dueDate: null
 created: "2026-12-12T18:28:01.000Z"
-modified: "2026-12-12T18:28:01.000Z"
+modified: "2026-12-12T22:42:15.348Z"
 completedAt: null
 labels: ["P1", "phase-2", "responses", "billing", "openai", "azure"]
 order: "a1"
@@ -23,7 +23,8 @@ Without a settlement step, it would be served and billed $0. It must be billed e
 ## What
 - Remove the background 400 for providers that serve it; keep it for bridged models (2.5).
 - Add statuses queued, in_progress, cancelled to ResponsesStatus.
-- The pending-billing record IS the F5 ledger row (state "pending"). No second table.
+- F5 has no ledger (sealed ids, 2026-12-13), so background billing needs its own small table: one row per
+  pending background response (id, credential, virtual key, model, state). Delete the row once settled.
 - Settle ONCE on the first terminal state seen from the create stream, a resume stream (2.3), a
   retrieve, or a worker job (polls pending rows older than 30 s, every 30 s; gives up after 24 h with
   an alert). "Once": `UPDATE … SET state='settled' WHERE object_id=? AND state='pending'`; bill only
