@@ -614,3 +614,24 @@ func BenchmarkGatewayRequest(b *testing.B) {
 		})
 	}
 }
+
+func TestResponsesReturnTheServedCredential(t *testing.T) {
+	gw := newResponsesGateway(t)
+
+	code, header, _ := gw.do(t, http.MethodPost, "/openai/v1/responses", gw.key, "", `{"model":"openai/gpt-4o","input":"hi","stream":true}`)
+	require.Equal(t, http.StatusOK, code)
+	assert.Contains(t, []string{"cred-a", "cred-b"}, header.Get(reqctx.HeaderCredentialID), "stream")
+	gw.hook.next(t)
+
+	// A provider error after selection still names the credential.
+	code, header, _ = gw.do(t, http.MethodPost, "/openai/v1/responses/input_tokens", gw.azureKey, "", `{"model":"azure/gpt-4o","input":"hi"}`)
+	require.Equal(t, http.StatusBadRequest, code)
+	assert.Equal(t, "cred-az", header.Get(reqctx.HeaderCredentialID), "error after selection")
+	gw.hook.next(t)
+
+	// An error before selection has no credential to name.
+	code, header, _ = gw.do(t, http.MethodPost, "/openai/v1/responses", gw.key, "", `{"model":"openai/no-such-model","input":"hi"}`)
+	require.Equal(t, http.StatusBadRequest, code)
+	assert.Empty(t, header.Get(reqctx.HeaderCredentialID), "error before selection")
+	gw.hook.next(t)
+}

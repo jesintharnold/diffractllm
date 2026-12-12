@@ -206,6 +206,8 @@ func (ds *DiffractLLMServer) GenericRequestHandler(w http.ResponseWriter, r *htt
 		writeErr(rctx, desc, err)
 		return
 	}
+	// Stored responses live under this credential; the client pins it on later calls.
+	rctx.SetHeader(reqctx.HeaderCredentialID, cred.ID)
 
 	// A kind that runs no billed model needs no price: it is served at $0, priced or not.
 	pricing := &catalog.Pricing{}

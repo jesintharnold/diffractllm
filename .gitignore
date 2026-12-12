@@ -39,3 +39,6 @@ agentkit
 .trail
 opencode.json
 /.agentkit-backup/
+
+# The kanban board (VS Code "Kanban Markdown"): stories are tracked despite **.md above.
+!.devtool/features/**/*.md

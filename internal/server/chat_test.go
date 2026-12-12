@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"diffractllm/internal/core/kinds"
+	"diffractllm/internal/core/reqctx"
 )
 
 // sse joins data frames the way an OpenAI stream sends them, ending with [DONE].
@@ -96,5 +97,20 @@ func TestChatStreamToolCallStatusFollowsTheFinishReason(t *testing.T) {
 		assert.Equal(t, "get_weather", got.tools[0].Name)
 		assert.Equal(t, "call_1", got.tools[0].CallID)
 		assert.Equal(t, tc.want, got.tools[0].Status, "finish_reason %s", tc.finish)
+	}
+}
+
+func TestChatReturnsTheServedCredential(t *testing.T) {
+	gw := newResponsesGateway(t)
+	gw.up.setStream(sse(chunkText, chunkStop, chunkUsage))
+
+	for _, body := range []string{
+		`{"model":"openai/gpt-4o","messages":[{"role":"user","content":"hi"}]}`,
+		`{"model":"openai/gpt-4o","messages":[{"role":"user","content":"hi"}],"stream":true}`,
+	} {
+		code, header, out := gw.do(t, http.MethodPost, chatPath, gw.key, "", body)
+		require.Equal(t, http.StatusOK, code, string(out))
+		assert.Contains(t, []string{"cred-a", "cred-b"}, header.Get(reqctx.HeaderCredentialID), body)
+		gw.hook.next(t)
 	}
 }
