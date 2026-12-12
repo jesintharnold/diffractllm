@@ -5,7 +5,7 @@ priority: "medium"
 assignee: null
 dueDate: null
 created: "2026-12-12T18:28:01.000Z"
-modified: "2026-12-12T22:42:15.348Z"
+modified: "2026-12-12T23:04:22.173Z"
 completedAt: null
 labels: ["P1", "phase-2", "responses", "openai", "azure"]
 order: "a0"
@@ -13,7 +13,7 @@ order: "a0"
 
 # 2.1 Responses cancel
 
-**Roadmap:** 2.1 · **Priority:** P1 · **Needs:** F3, F4, F5
+**Roadmap:** 2.1 · **Priority:** P1 · **Needs:** F3 ✓, F5 ✓; add its F4 interface in this card (`ResponsesCancel`). Route: one `objectRoute` line
 
 ## Why
 A background response can run for minutes; the client must be able to stop it (and stop paying for

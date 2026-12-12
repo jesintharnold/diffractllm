@@ -330,7 +330,7 @@ func TestOpenAIResponsesInputTokensAndCompact(t *testing.T) {
 func TestOpenAIStoredResponseCalls(t *testing.T) {
 	up, p := newFakeOpenAI(t), newProvider(t)
 	cred := openAICred(up.srv.URL)
-	obj := &kinds.DiffractLLMResponsesObjectRequest{UpstreamResponseID: "resp_oa1", RawQuery: "include%5B%5D=file_search_call.results"}
+	obj := &kinds.DiffractLLMObjectRequest{UpstreamPathParams: map[string]string{"response_id": "resp_oa1"}, RawQuery: "include%5B%5D=file_search_call.results"}
 
 	res, derr := p.ResponsesRetrieve(rctxFor(kinds.ResponsesRetrieveRequest, ""), obj, cred)
 	require.Nil(t, derr)
@@ -352,7 +352,7 @@ func TestOpenAIStoredResponseCalls(t *testing.T) {
 	assert.JSONEq(t, oaDeleted, string(res.Raw))
 
 	// An id with characters that need escaping stays one path segment.
-	_, derr = p.ResponsesRetrieve(rctxFor(kinds.ResponsesRetrieveRequest, ""), &kinds.DiffractLLMResponsesObjectRequest{UpstreamResponseID: "resp/../x"}, cred)
+	_, derr = p.ResponsesRetrieve(rctxFor(kinds.ResponsesRetrieveRequest, ""), &kinds.DiffractLLMObjectRequest{UpstreamPathParams: map[string]string{"response_id": "resp/../x"}}, cred)
 	require.Nil(t, derr)
 	assert.Equal(t, "/v1/responses/resp/../x", up.last().path, "the server sees the decoded id, sent escaped as one segment")
 }

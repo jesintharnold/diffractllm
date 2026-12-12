@@ -148,14 +148,6 @@ type DiffractLLMResponsesStreamResponse struct {
 	Raw      json.RawMessage
 }
 
-// ---------- retrieve, delete, input_items ----------
-
-type DiffractLLMResponsesObjectRequest struct {
-	ResponseID         string // as the client sent it
-	UpstreamResponseID string // the provider's id, opened from the sealed one
-	RawQuery           string // forwarded as sent
-}
-
 // ---------- input_tokens, compact ----------
 
 type DiffractLLMResponsesModelRequest struct {

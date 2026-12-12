@@ -37,9 +37,9 @@ func PathFor(kind kinds.RequestKind) (string, bool) {
 	return p, ok
 }
 
-// ResponsesURL is base plus the Responses path of kind, with the response id and the client's query filled in.
-// OpenAI passes its endpoint; Azure passes {endpoint}/openai, so both send the same /v1/responses paths.
-func ResponsesURL(base string, kind kinds.RequestKind, responseID, rawQuery string) (string, error) {
+// ObjectURL is base plus the path of kind, with its {name} parameters and the client's query filled in.
+// OpenAI passes its endpoint; Azure passes {endpoint}/openai, so both send the same /v1 paths.
+func ObjectURL(base string, kind kinds.RequestKind, params map[string]string, rawQuery string) (string, error) {
 	if base == "" {
 		return "", errors.New("endpoint is required")
 	}
@@ -47,8 +47,14 @@ func ResponsesURL(base string, kind kinds.RequestKind, responseID, rawQuery stri
 	if !ok {
 		return "", fmt.Errorf("unsupported request kind %s", kind)
 	}
-	if responseID != "" {
-		path = strings.Replace(path, responseIDParam, url.PathEscape(responseID), 1)
+	for name, value := range params {
+		if value == "" {
+			return "", fmt.Errorf("path parameter %s is empty", name)
+		}
+		path = strings.ReplaceAll(path, "{"+name+"}", url.PathEscape(value))
+	}
+	if strings.Contains(path, "{") {
+		return "", fmt.Errorf("path %s has a parameter with no value", path)
 	}
 	if rawQuery != "" {
 		path += "?" + rawQuery
@@ -97,7 +103,7 @@ func (op *OpenAIProvider) ChatCompletionStream(rctx *reqctx.DiffractLLMContext, 
 }
 
 func (op *OpenAIProvider) Responses(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMResponsesRequest, cred *credential.Credential) (*kinds.DiffractLLMResponsesResponse, *errs.DiffractLLMError) {
-	cfg, derr := op.responsesCall(rctx, cred, http.MethodPost, "", "", req.Raw, req.UpstreamPreviousResponseID, false)
+	cfg, derr := op.responsesCall(rctx, cred, http.MethodPost, nil, "", req.Raw, req.UpstreamPreviousResponseID, false)
 	if derr != nil {
 		return nil, derr
 	}
@@ -105,7 +111,7 @@ func (op *OpenAIProvider) Responses(rctx *reqctx.DiffractLLMContext, req *kinds.
 }
 
 func (op *OpenAIProvider) ResponsesStream(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMResponsesRequest, cred *credential.Credential) (<-chan *kinds.DiffractLLMResponsesStreamResponse, *errs.DiffractLLMError) {
-	cfg, derr := op.responsesCall(rctx, cred, http.MethodPost, "", "", req.Raw, req.UpstreamPreviousResponseID, true)
+	cfg, derr := op.responsesCall(rctx, cred, http.MethodPost, nil, "", req.Raw, req.UpstreamPreviousResponseID, true)
 	if derr != nil {
 		return nil, derr
 	}
@@ -113,7 +119,7 @@ func (op *OpenAIProvider) ResponsesStream(rctx *reqctx.DiffractLLMContext, req *
 }
 
 func (op *OpenAIProvider) ResponsesInputTokens(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMResponsesModelRequest, cred *credential.Credential) (*kinds.DiffractLLMResponsesPassthrough, *errs.DiffractLLMError) {
-	cfg, derr := op.responsesCall(rctx, cred, http.MethodPost, "", "", req.Raw, req.UpstreamPreviousResponseID, false)
+	cfg, derr := op.responsesCall(rctx, cred, http.MethodPost, nil, "", req.Raw, req.UpstreamPreviousResponseID, false)
 	if derr != nil {
 		return nil, derr
 	}
@@ -121,40 +127,40 @@ func (op *OpenAIProvider) ResponsesInputTokens(rctx *reqctx.DiffractLLMContext, 
 }
 
 func (op *OpenAIProvider) ResponsesCompact(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMResponsesModelRequest, cred *credential.Credential) (*kinds.DiffractLLMResponsesCompactResponse, *errs.DiffractLLMError) {
-	cfg, derr := op.responsesCall(rctx, cred, http.MethodPost, "", "", req.Raw, req.UpstreamPreviousResponseID, false)
+	cfg, derr := op.responsesCall(rctx, cred, http.MethodPost, nil, "", req.Raw, req.UpstreamPreviousResponseID, false)
 	if derr != nil {
 		return nil, derr
 	}
 	return HandleResponsesCompact(rctx, op.Transport, cfg)
 }
 
-func (op *OpenAIProvider) ResponsesRetrieve(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMResponsesObjectRequest, cred *credential.Credential) (*kinds.DiffractLLMResponsesPassthrough, *errs.DiffractLLMError) {
-	return op.responsesObject(rctx, cred, http.MethodGet, req.UpstreamResponseID, req.RawQuery)
+func (op *OpenAIProvider) ResponsesRetrieve(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMObjectRequest, cred *credential.Credential) (*kinds.DiffractLLMResponsesPassthrough, *errs.DiffractLLMError) {
+	return op.responsesObject(rctx, cred, http.MethodGet, req.UpstreamPathParams, req.RawQuery)
 }
 
-func (op *OpenAIProvider) ResponsesDelete(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMResponsesObjectRequest, cred *credential.Credential) (*kinds.DiffractLLMResponsesPassthrough, *errs.DiffractLLMError) {
-	return op.responsesObject(rctx, cred, http.MethodDelete, req.UpstreamResponseID, "")
+func (op *OpenAIProvider) ResponsesDelete(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMObjectRequest, cred *credential.Credential) (*kinds.DiffractLLMResponsesPassthrough, *errs.DiffractLLMError) {
+	return op.responsesObject(rctx, cred, http.MethodDelete, req.UpstreamPathParams, "")
 }
 
-func (op *OpenAIProvider) ResponsesInputItems(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMResponsesObjectRequest, cred *credential.Credential) (*kinds.DiffractLLMResponsesPassthrough, *errs.DiffractLLMError) {
-	return op.responsesObject(rctx, cred, http.MethodGet, req.UpstreamResponseID, req.RawQuery)
+func (op *OpenAIProvider) ResponsesInputItems(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMObjectRequest, cred *credential.Credential) (*kinds.DiffractLLMResponsesPassthrough, *errs.DiffractLLMError) {
+	return op.responsesObject(rctx, cred, http.MethodGet, req.UpstreamPathParams, req.RawQuery)
 }
 
-func (op *OpenAIProvider) responsesObject(rctx *reqctx.DiffractLLMContext, cred *credential.Credential, method, responseID, rawQuery string) (*kinds.DiffractLLMResponsesPassthrough, *errs.DiffractLLMError) {
-	cfg, derr := op.responsesCall(rctx, cred, method, responseID, rawQuery, nil, "", false)
+func (op *OpenAIProvider) responsesObject(rctx *reqctx.DiffractLLMContext, cred *credential.Credential, method string, params map[string]string, rawQuery string) (*kinds.DiffractLLMResponsesPassthrough, *errs.DiffractLLMError) {
+	cfg, derr := op.responsesCall(rctx, cred, method, params, rawQuery, nil, "", false)
 	if derr != nil {
 		return nil, derr
 	}
 	return HandleResponsesPassthrough(rctx, op.Transport, cfg)
 }
 
-// responsesCall builds one Responses call: the path of rctx.RequestKind, the response id, the client's query,
+// responsesCall builds one Responses call: the path of rctx.RequestKind, its path parameters, the client's query,
 // and the client body with only model replaced (nil for calls with no body).
-func (op *OpenAIProvider) responsesCall(rctx *reqctx.DiffractLLMContext, cred *credential.Credential, method, responseID, rawQuery string, raw []byte, previousResponseID string, stream bool) (*ResponsesCallConfig, *errs.DiffractLLMError) {
+func (op *OpenAIProvider) responsesCall(rctx *reqctx.DiffractLLMContext, cred *credential.Credential, method string, params map[string]string, rawQuery string, raw []byte, previousResponseID string, stream bool) (*ResponsesCallConfig, *errs.DiffractLLMError) {
 	if cred == nil {
 		return nil, errs.NewInternalError("openai", "credential is required", nil)
 	}
-	target, err := ResponsesURL(cred.Endpoint, rctx.RequestKind, responseID, rawQuery)
+	target, err := ObjectURL(cred.Endpoint, rctx.RequestKind, params, rawQuery)
 	if err != nil {
 		return nil, errs.NewInternalError("openai", "building url", err)
 	}

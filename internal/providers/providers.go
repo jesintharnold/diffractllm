@@ -26,9 +26,9 @@ type ResponsesProvider interface {
 
 // ResponsesLifecycleProvider serves calls on a stored response; only a provider that stores responses has it.
 type ResponsesLifecycleProvider interface {
-	ResponsesRetrieve(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMResponsesObjectRequest, cred *credential.Credential) (*kinds.DiffractLLMResponsesPassthrough, *errs.DiffractLLMError)
-	ResponsesDelete(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMResponsesObjectRequest, cred *credential.Credential) (*kinds.DiffractLLMResponsesPassthrough, *errs.DiffractLLMError)
-	ResponsesInputItems(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMResponsesObjectRequest, cred *credential.Credential) (*kinds.DiffractLLMResponsesPassthrough, *errs.DiffractLLMError)
+	ResponsesRetrieve(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMObjectRequest, cred *credential.Credential) (*kinds.DiffractLLMResponsesPassthrough, *errs.DiffractLLMError)
+	ResponsesDelete(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMObjectRequest, cred *credential.Credential) (*kinds.DiffractLLMResponsesPassthrough, *errs.DiffractLLMError)
+	ResponsesInputItems(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMObjectRequest, cred *credential.Credential) (*kinds.DiffractLLMResponsesPassthrough, *errs.DiffractLLMError)
 }
 
 func NewUnsupportedEndpoint(kind kinds.RequestKind, provider kinds.Provider) *errs.DiffractLLMError {

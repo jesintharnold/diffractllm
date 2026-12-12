@@ -1,12 +1,12 @@
 ---
 id: "f2-kind-flags-for-every-new-request-kind-2026-12-12"
-status: "todo"
+status: "done"
 priority: "high"
 assignee: null
 dueDate: null
 created: "2026-12-12T18:28:01.000Z"
-modified: "2026-12-12T18:28:01.000Z"
-completedAt: null
+modified: "2026-12-12T23:01:16.783Z"
+completedAt: "2026-12-12T23:01:16.783Z"
 labels: ["P0", "phase-0", "foundation"]
 order: "a3"
 ---
@@ -29,6 +29,7 @@ conversation_* kinds (all pinned, not billable), completion (billable).
   `RerankQueries`. Decide in the 1.3 plan.
 
 ## Done when
-- [ ] Every kind in the F2 table exists with its three flags, and a test covers the flags.
+- [x] Every kind in the F2 table exists with its three flags, and a test covers the flags
+      (`TestRequestKindFlags`). Stored-object kinds share `IsStoredObject()`; moderation is not billable.
 
 Source: `reference/documentation/endpoint-roadmap-response.llm.txt` and roadmap v2 (dc2a630).

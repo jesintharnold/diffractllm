@@ -5,7 +5,7 @@ priority: "medium"
 assignee: null
 dueDate: null
 created: "2026-12-12T18:28:01.000Z"
-modified: "2026-12-12T22:42:15.348Z"
+modified: "2026-12-12T23:04:22.173Z"
 completedAt: null
 labels: ["P1", "phase-2", "responses", "billing", "openai", "azure"]
 order: "a1"
@@ -13,7 +13,7 @@ order: "a1"
 
 # 2.2 Background mode with billing
 
-**Roadmap:** 2.2 · **Priority:** P1 · **Needs:** F5, 2.1
+**Roadmap:** 2.2 · **Priority:** P1 · **Needs:** F5 ✓, 2.1
 
 ## Why
 Background mode (long agent runs) is refused with a 400 today (`responses.go:77`). It cannot simply be

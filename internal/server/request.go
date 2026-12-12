@@ -194,7 +194,7 @@ func (ds *DiffractLLMServer) GenericRequestHandler(w http.ResponseWriter, r *htt
 	}
 
 	// Sealed response ids name the credential to pin, so they open before selection.
-	if err := ds.openResponseIDs(rctx, dfRequest); err != nil {
+	if err := ds.openSealedIDs(rctx, dfRequest); err != nil {
 		writeErr(rctx, desc, err)
 		return
 	}

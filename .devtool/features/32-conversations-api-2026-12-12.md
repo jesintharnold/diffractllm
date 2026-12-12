@@ -5,7 +5,7 @@ priority: "medium"
 assignee: null
 dueDate: null
 created: "2026-12-12T18:28:01.000Z"
-modified: "2026-12-12T22:42:15.348Z"
+modified: "2026-12-12T23:04:22.173Z"
 completedAt: null
 labels: ["P1", "phase-3", "openai", "responses"]
 order: "a5"
@@ -13,7 +13,7 @@ order: "a5"
 
 # 3.2 Conversations API
 
-**Roadmap:** 3.2 · **Priority:** P1 · **Needs:** F3, F4, F5
+**Roadmap:** 3.2 · **Priority:** P1 · **Needs:** F3 ✓, F5 ✓; add its F4 interface in this card (`ConversationsProvider`); add `conversation_id` to `sealedPathParams`
 
 ## Why
 Responses can keep state in a conversation (`conversation` parameter) instead of chaining

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 
 	"github.com/bytedance/sonic"
 	"github.com/bytedance/sonic/ast"
@@ -82,23 +81,6 @@ func ToDMResponsesModelRequest(req *kinds.DiffractLLMResponsesModelRequest, rctx
 	rctx.RequestedModel = req.Model
 	req.Raw = rctx.BodyBytes
 	return req
-}
-
-// ToDMResponsesObjectRequest reads the response id and the query. The pin is checked by selection.
-func ToDMResponsesObjectRequest(rctx *reqctx.DiffractLLMContext) any {
-	query, err := url.ParseQuery(rctx.Request.URL.RawQuery)
-	if err != nil {
-		return errs.NewInvalidParameter("query", "the query string is not valid")
-	}
-	if query.Get("stream") == "true" {
-		return errs.NewInvalidParameter("stream", "streaming a stored response is not supported yet")
-	}
-	id := rctx.Request.PathValue("response_id")
-	return &kinds.DiffractLLMResponsesObjectRequest{
-		ResponseID:         id,
-		UpstreamResponseID: id, // the open step replaces it when the id is sealed
-		RawQuery:           rctx.Request.URL.RawQuery,
-	}
 }
 
 func (u *OpenAIResponsesUsage) ToDMResponsesUsage() *kinds.Usage {

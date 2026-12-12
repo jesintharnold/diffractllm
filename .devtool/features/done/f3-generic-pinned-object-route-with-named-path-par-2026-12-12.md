@@ -1,12 +1,12 @@
 ---
 id: "f3-generic-pinned-object-route-with-named-path-par-2026-12-12"
-status: "todo"
+status: "done"
 priority: "high"
 assignee: null
 dueDate: null
 created: "2026-12-12T18:28:01.000Z"
-modified: "2026-12-12T18:28:01.000Z"
-completedAt: null
+modified: "2026-12-12T23:01:16.783Z"
+completedAt: "2026-12-12T23:01:16.783Z"
 labels: ["P0", "phase-0", "foundation"]
 order: "a5"
 ---
@@ -31,6 +31,8 @@ Phases 2 and 3 add 14 pinned routes. Conversation items have TWO IDs
   `ResponsesURL` becomes a thin wrapper, so AZR-1 does not change.
 
 ## Done when
-- [ ] The Responses lifecycle tests in both provider E2E files pass unchanged.
+- [x] The Responses lifecycle tests pass unchanged, and the live Azure run passes (2026-12-13).
+- [x] Built as `objectRoute`, `kinds.DiffractLLMObjectRequest{PathParams, UpstreamPathParams}`, `openai.ObjectURL`;
+      the server opens sealed path parameters from one table (`sealedPathParams`).
 
 Source: `reference/documentation/endpoint-roadmap-response.llm.txt` and roadmap v2 (dc2a630).

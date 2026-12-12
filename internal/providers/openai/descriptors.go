@@ -3,6 +3,8 @@ package openai
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
+	"strings"
 
 	"diffractllm/internal/core/errs"
 	"diffractllm/internal/core/kinds"
@@ -90,9 +92,9 @@ var OpenAIDescriptors = []providers.RouteDescriptor{
 		},
 		AddToRoute: true,
 	},
-	responsesObjectRoute(http.MethodGet, "/v1/responses/:response_id", kinds.ResponsesRetrieveRequest),
-	responsesObjectRoute(http.MethodDelete, "/v1/responses/:response_id", kinds.ResponsesDeleteRequest),
-	responsesObjectRoute(http.MethodGet, "/v1/responses/:response_id/input_items", kinds.ResponsesInputItemsRequest),
+	objectRoute(http.MethodGet, "/v1/responses/:response_id", kinds.ResponsesRetrieveRequest),
+	objectRoute(http.MethodDelete, "/v1/responses/:response_id", kinds.ResponsesDeleteRequest),
+	objectRoute(http.MethodGet, "/v1/responses/:response_id/input_items", kinds.ResponsesInputItemsRequest),
 	responsesModelRoute("/v1/responses/input_tokens", kinds.ResponsesInputTokensRequest, responsesPassthrough),
 	responsesModelRoute("/v1/responses/compact", kinds.ResponsesCompactRequest, func(res any) any {
 		return json.RawMessage(res.(*kinds.DiffractLLMResponsesCompactResponse).Raw)
@@ -107,10 +109,11 @@ func responsesPassthrough(res any) any {
 	return json.RawMessage(res.(*kinds.DiffractLLMResponsesPassthrough).Raw)
 }
 
-func responsesObjectRoute(method, path string, kind kinds.RequestKind) providers.RouteDescriptor {
+func objectRoute(method, path string, kind kinds.RequestKind) providers.RouteDescriptor {
+	names := pathParamNames(path)
 	return providers.RouteDescriptor{
 		SDK: kinds.ProviderOpenAI, Method: method, Path: path, RequestKind: kind,
-		ToDiffract:        func(_ any, rctx *reqctx.DiffractLLMContext) any { return ToDMResponsesObjectRequest(rctx) },
+		ToDiffract:        func(_ any, rctx *reqctx.DiffractLLMContext) any { return ToDMObjectRequest(rctx, names) },
 		FromDiffract:      responsesPassthrough,
 		FromDiffractError: openAIError,
 		AddToRoute:        true,
@@ -128,4 +131,32 @@ func responsesModelRoute(path string, kind kinds.RequestKind, fromDiffract func(
 		FromDiffractError: openAIError,
 		AddToRoute:        true,
 	}
+}
+
+func pathParamNames(path string) []string {
+	var names []string
+	for _, segment := range strings.Split(path, "/") {
+		if name, ok := strings.CutPrefix(segment, ":"); ok {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// ToDMObjectRequest reads the named path parameters and the query. The sealed ids open later, in the server.
+func ToDMObjectRequest(rctx *reqctx.DiffractLLMContext, names []string) any {
+	query, err := url.ParseQuery(rctx.Request.URL.RawQuery)
+	if err != nil {
+		return errs.NewInvalidParameter("query", "the query string is not valid")
+	}
+	if query.Get("stream") == "true" {
+		return errs.NewInvalidParameter("stream", "streaming a stored response is not supported yet")
+	}
+	params := make(map[string]string, len(names))
+	upstream := make(map[string]string, len(names))
+	for _, name := range names {
+		value := rctx.Request.PathValue(name)
+		params[name], upstream[name] = value, value
+	}
+	return &kinds.DiffractLLMObjectRequest{PathParams: params, UpstreamPathParams: upstream, RawQuery: rctx.Request.URL.RawQuery}
 }

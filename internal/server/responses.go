@@ -28,18 +28,32 @@ type responseIDPolicy struct {
 	allowUnmanaged bool // serve ids the gateway did not issue, with the pin header
 }
 
-// openResponseIDs runs after parsing and before selection: it opens the sealed id the request names, checks
-// that the caller created it, and pins its credential. Stored state still unpinned after that needs the header.
-func (ds *DiffractLLMServer) openResponseIDs(rctx *reqctx.DiffractLLMContext, dfRequest any) *errs.DiffractLLMError {
+type sealedObject struct{ family, name string }
+
+var responseObject = sealedObject{sealedid.Response, "Response"}
+
+// sealedPathParams are the path parameters that carry a sealed id.
+var sealedPathParams = map[string]sealedObject{"response_id": responseObject}
+
+// openSealedIDs runs after parsing and before selection: it opens the sealed ids the request names, checks
+// that the caller created them, and pins their credential. Stored state still unpinned after that needs the header.
+func (ds *DiffractLLMServer) openSealedIDs(rctx *reqctx.DiffractLLMContext, dfRequest any) *errs.DiffractLLMError {
 	var refs *kinds.ResponsesStateRefs
 	var raw []byte
 	switch req := dfRequest.(type) {
-	case *kinds.DiffractLLMResponsesObjectRequest:
-		id, err := ds.openResponseID(rctx, "response_id", req.ResponseID)
-		if err == nil {
-			req.UpstreamResponseID = id
+	case *kinds.DiffractLLMObjectRequest:
+		for param, id := range req.PathParams {
+			object, sealed := sealedPathParams[param]
+			if !sealed {
+				continue
+			}
+			upstream, err := ds.openSealedID(rctx, object, param, id)
+			if err != nil {
+				return err
+			}
+			req.UpstreamPathParams[param] = upstream
 		}
-		return err
+		return nil
 	case *kinds.DiffractLLMResponsesRequest:
 		refs, raw = &req.ResponsesStateRefs, req.Raw
 	case *kinds.DiffractLLMResponsesModelRequest:
@@ -48,7 +62,7 @@ func (ds *DiffractLLMServer) openResponseIDs(rctx *reqctx.DiffractLLMContext, df
 		return nil
 	}
 	if prev := refs.PreviousResponseID; prev != nil && *prev != "" {
-		id, err := ds.openResponseID(rctx, "previous_response_id", *prev)
+		id, err := ds.openSealedID(rctx, responseObject, "previous_response_id", *prev)
 		if err != nil {
 			return err
 		}
@@ -62,10 +76,10 @@ func (ds *DiffractLLMServer) openResponseIDs(rctx *reqctx.DiffractLLMContext, df
 	return nil
 }
 
-// openResponseID returns the provider's id. Another key's response and a damaged id get the same 404, so the
-// caller learns nothing about responses it did not create.
-func (ds *DiffractLLMServer) openResponseID(rctx *reqctx.DiffractLLMContext, param, id string) (string, *errs.DiffractLLMError) {
-	ref, err := ds.responseIDs.sealer.Open(sealedid.Response, id)
+// openSealedID returns the provider's id. Another key's object and a damaged id get the same 404, so the
+// caller learns nothing about objects it did not create.
+func (ds *DiffractLLMServer) openSealedID(rctx *reqctx.DiffractLLMContext, object sealedObject, param, id string) (string, *errs.DiffractLLMError) {
+	ref, err := ds.responseIDs.sealer.Open(object.family, id)
 	switch {
 	case errors.Is(err, sealedid.ErrNotSealed):
 		if ds.responseIDs.allowUnmanaged {
@@ -73,10 +87,10 @@ func (ds *DiffractLLMServer) openResponseID(rctx *reqctx.DiffractLLMContext, par
 		}
 		return "", errs.NewUnmanagedObjectID(param, id)
 	case err != nil, ref.VirtualKeyID != rctx.VirtualKeyID:
-		return "", errs.NewObjectNotFound("Response", id)
+		return "", errs.NewObjectNotFound(object.name, id)
 	}
 	if pin := rctx.RequestedCredentialID; pin != "" && pin != ref.CredentialID {
-		return "", errs.NewInvalidParameter(reqctx.HeaderCredentialID, "the response lives under another credential; leave this header out")
+		return "", errs.NewInvalidParameter(reqctx.HeaderCredentialID, "the id names another credential; leave this header out")
 	}
 	rctx.RequestedCredentialID = ref.CredentialID
 	return ref.ObjectID, nil
@@ -129,7 +143,7 @@ func (ds *DiffractLLMServer) responses(
 
 	rp, served := providerInstance.(providers.ResponsesProvider)
 	lp, stored := providerInstance.(providers.ResponsesLifecycleProvider)
-	_, isObject := dfRequest.(*kinds.DiffractLLMResponsesObjectRequest)
+	_, isObject := dfRequest.(*kinds.DiffractLLMObjectRequest)
 	if (isObject && !stored) || (!isObject && !served) {
 		writeErr(rctx, desc, providers.NewUnsupportedEndpoint(rctx.RequestKind, providerInstance.ProviderName()))
 		return
@@ -144,7 +158,7 @@ func (ds *DiffractLLMServer) responses(
 	var res any
 	var err *errs.DiffractLLMError
 	switch req := dfRequest.(type) {
-	case *kinds.DiffractLLMResponsesObjectRequest:
+	case *kinds.DiffractLLMObjectRequest:
 		var pass *kinds.DiffractLLMResponsesPassthrough
 		switch rctx.RequestKind {
 		case kinds.ResponsesDeleteRequest:
@@ -156,7 +170,8 @@ func (ds *DiffractLLMServer) responses(
 		}
 		// The answer names the id the client sent; a retrieved response's previous id is sealed fresh.
 		// input_items lists item ids only. An unmanaged id keeps the provider's ids.
-		if err == nil && req.UpstreamResponseID != req.ResponseID && rctx.RequestKind != kinds.ResponsesInputItemsRequest {
+		id := req.PathParams["response_id"]
+		if err == nil && req.UpstreamPathParams["response_id"] != id && rctx.RequestKind != kinds.ResponsesInputItemsRequest {
 			previousID := ""
 			if rctx.RequestKind == kinds.ResponsesRetrieveRequest {
 				if prev, perr := sonic.Get(pass.Raw, "previous_response_id"); perr == nil {
@@ -164,7 +179,7 @@ func (ds *DiffractLLMServer) responses(
 					previousID = ds.sealResponseID(rctx, cred, p)
 				}
 			}
-			pass.Raw = setResponseIDs(pass.Raw, "", req.ResponseID, previousID)
+			pass.Raw = setResponseIDs(pass.Raw, "", id, previousID)
 		}
 		res = pass
 

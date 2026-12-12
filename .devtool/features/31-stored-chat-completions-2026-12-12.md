@@ -5,7 +5,7 @@ priority: "medium"
 assignee: null
 dueDate: null
 created: "2026-12-12T18:28:01.000Z"
-modified: "2026-12-12T22:42:15.348Z"
+modified: "2026-12-12T23:04:22.173Z"
 completedAt: null
 labels: ["P1", "phase-3", "openai", "security"]
 order: "a4"
@@ -13,7 +13,7 @@ order: "a4"
 
 # 3.1 Stored chat completions
 
-**Roadmap:** 3.1 · **Priority:** P1 · **Needs:** F3, F4, F5
+**Roadmap:** 3.1 · **Priority:** P1 · **Needs:** F3 ✓, F5 ✓; add its F4 interface in this card (`ChatStoreProvider`); add `completion_id` to `sealedPathParams`
 
 ## Why
 A chat completion created with `store: true` is kept by the provider; clients (evals, distillation,
