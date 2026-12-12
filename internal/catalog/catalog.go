@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -297,6 +298,26 @@ func (c *ModelCatalog) Lookup(key kinds.CatalogKey) (*ModelMetadata, bool) {
 	}
 	md, ok := snap.metadata[key]
 	return md, ok
+}
+
+// SupportsEndpoint reports whether the feed lets key's model serve endpoint, such as "/v1/responses". Only a row
+// that lists supported_endpoints without it says no; a row with no list, or no row at all, says yes, as bifrost
+// (ModelCaps.SupportsResponsesEndpoint). A Responses key falls back to the model's chat row, as prices do.
+func (c *ModelCatalog) SupportsEndpoint(key kinds.CatalogKey, endpoint string) bool {
+	md, ok := c.Lookup(key)
+	if !ok && key.ModelType == kinds.ModelTypeResponses {
+		key.ModelType = kinds.ModelTypeChat
+		md, ok = c.Lookup(key)
+	}
+	if !ok || len(md.Details.SupportedEndpoints) == 0 {
+		return true
+	}
+	for _, e := range md.Details.SupportedEndpoints {
+		if strings.Contains(e, endpoint) {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *ModelCatalog) Ready() bool {

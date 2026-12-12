@@ -11,7 +11,6 @@ post {
 }
 
 headers {
-  x-diffract-key: {{DIFFRACTLLM-TOKEN}}
   Content-Type: application/json
 }
 
@@ -23,6 +22,19 @@ body:json {
     ],
     "max_tokens": 64
   }
+}
+
+script:pre-request {
+  // DIFFRACTLLM_TOKEN is "Bearer dk-..." for the Authorization header; this header takes the bare key.
+  const token = bru.getProcessEnv("DIFFRACTLLM_TOKEN") || "";
+  req.setHeader("x-diffract-key", token.replace(/^Bearer\s+/i, ""));
+}
+
+tests {
+  test("200 with the key in x-diffract-key", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.object).to.equal("chat.completion");
+  });
 }
 
 settings {
@@ -39,5 +51,8 @@ docs {
   Use `x-diffract-key` when the Authorization header is already carrying something
   else. The other two exist so Anthropic and Gemini SDKs work unchanged.
   
-  This one also pins the provider: `openai/gpt-4o` skips the weighted draw.
+  The header takes the bare key (`dk-...`), not `Bearer dk-...`. The pre-request script strips
+  the prefix from `DIFFRACTLLM_TOKEN`.
+  
+  This one also pins the provider: `azure/gpt-4.1-mini` skips the weighted draw.
 }

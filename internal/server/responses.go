@@ -13,6 +13,8 @@ import (
 	"diffractllm/internal/providers"
 )
 
+const responsesEndpoint = "/v1/responses"
+
 // responses serves every Responses endpoint as a passthrough: the client gets the provider's bytes, and usage and
 // tool calls are read on the way for billing and audit. A provider without the Responses interfaces gets a 400 (D7);
 // the chat fallback for those providers plugs in here later.
@@ -26,6 +28,12 @@ func (ds *DiffractLLMServer) responses(
 	_, isObject := dfRequest.(*kinds.DiffractLLMResponsesObjectRequest)
 	if (isObject && !stored) || (!isObject && !served) {
 		writeErr(rctx, desc, providers.NewUnsupportedEndpoint(rctx.RequestKind, providerInstance.ProviderName()))
+		return
+	}
+	// A model the feed lists as chat-only (Azure's Fireworks-hosted FW-* models, the audio models) is refused
+	// before any upstream call. The chat bridge (deferred-work P0) will serve it instead.
+	if !isObject && !ds.ModelCatalog.SupportsEndpoint(rctx.Modelkey, responsesEndpoint) {
+		writeErr(rctx, desc, catalog.NewEndpointNotSupported(rctx.Modelkey, responsesEndpoint))
 		return
 	}
 

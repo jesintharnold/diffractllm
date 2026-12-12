@@ -78,5 +78,5 @@ func resolveAlias(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMChatCom
 }
 
 func unsupportedProtocol(protocol credential.EndpointProtocol) *errs.DiffractLLMError {
-	return errs.NewInternalError("azure-provider", fmt.Sprintf("protocol %q is not supported yet", protocol), nil)
+	return errs.NewInvalidParameter("model", fmt.Sprintf("models that use the %s protocol are not supported on azure yet", protocol))
 }

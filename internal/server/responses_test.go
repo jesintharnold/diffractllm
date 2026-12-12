@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -52,6 +53,8 @@ const responsesFeed = `{
     "search_context_cost_per_query": {"search_context_size_low": 0.03, "search_context_size_medium": 0.035, "search_context_size_high": 0.05}
   },
   "o3-pro": {"mode": "chat", "provider": "openai", "input_cost_per_token": 0.00002, "output_cost_per_token": 0.00008},
+  "azure/FW-Kimi-chat-only": {"mode": "chat", "provider": "azure", "supported_endpoints": ["/v1/chat/completions"], "input_cost_per_token": 0.0000025, "output_cost_per_token": 0.00001},
+  "azure/gpt-4o": {"mode": "chat", "provider": "azure", "input_cost_per_token": 0.0000025, "output_cost_per_token": 0.00001},
   "openai/o3-pro": {"mode": "responses", "provider": "openai", "input_cost_per_token": 0.00002, "output_cost_per_token": 0.00008},
   "openai/container": {"mode": "chat", "provider": "openai", "code_interpreter_cost_per_session": 0.03},
   "gpt-image-2": {"mode": "image_generation", "provider": "openai", "input_cost_per_token": 0.000005, "output_cost_per_token": 0.00004}
@@ -98,9 +101,10 @@ type fakeOpenAI struct {
 func (f *fakeOpenAI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	f.mu.Lock()
-	f.method, f.path, f.query, f.auth, f.body = r.Method, r.URL.Path, r.URL.RawQuery, r.Header.Get("Authorization"), body
+	f.method, f.path, f.query, f.auth, f.body = r.Method, r.URL.Path, r.URL.RawQuery, cmp.Or(r.Header.Get("Authorization"), r.Header.Get("api-key")), body
 	stream := f.stream
 	f.mu.Unlock()
+	r.URL.Path = strings.TrimPrefix(r.URL.Path, "/openai") // Azure serves the same API under /openai
 
 	w.Header().Set("Content-Type", "application/json")
 	switch {
@@ -237,7 +241,11 @@ func newResponsesGateway(t testing.TB) *responsesGateway {
 	})
 
 	cred := func(id string, provider kinds.Provider) *credential.Credential {
-		return &credential.Credential{ID: id, Provider: provider, Name: id, APIKey: "sk-" + id, Enabled: true, Endpoint: upstream.URL, AllowedModels: []string{"*"}}
+		c := &credential.Credential{ID: id, Provider: provider, Name: id, APIKey: "sk-" + id, Enabled: true, Endpoint: upstream.URL, AllowedModels: []string{"*"}}
+		if provider == kinds.ProviderAzure {
+			c.Settings.Azure = &credential.AzureSettings{AuthMode: credential.AzureAuthKeyMode}
+		}
+		return c
 	}
 	plane := providerplane.NewProviderPlane([]*credential.Credential{cred("cred-a", kinds.ProviderOpenAI), cred("cred-b", kinds.ProviderOpenAI), cred("cred-az", kinds.ProviderAzure)})
 
@@ -464,11 +472,21 @@ func TestResponses(t *testing.T) {
 			gw.hook.next(t)
 		}
 
-		// Azure has no Responses methods yet (D7). A stored-response route needs no catalog row for it.
-		code, _, out := gw.do(t, http.MethodGet, "/openai/v1/responses/resp_1", gw.azureKey, "cred-az", "")
+		// A model the feed lists as chat-only (a Fireworks-hosted Foundry model) is refused before any upstream call.
+		_, before, _, _, _ := gw.up.last()
+		code, _, out := gw.do(t, http.MethodPost, "/openai/v1/responses", gw.azureKey, "", `{"model":"azure/FW-Kimi-chat-only","input":"hi"}`)
 		assert.Equal(t, http.StatusBadRequest, code)
-		assert.Contains(t, string(out), "responses_retrieve is not supported for provider azure")
-		assert.Contains(t, string(out), `"param":"model"`)
+		assert.Contains(t, string(out), "does not support /v1/responses; use /v1/chat/completions")
+		_, after, _, _, _ := gw.up.last()
+		assert.Equal(t, before, after, "no upstream call")
+		gw.hook.next(t)
+
+		// Azure serves the stored-response calls through its /openai/v1 route (the Azure provider's tests cover the rest).
+		code, _, out = gw.do(t, http.MethodGet, "/openai/v1/responses/resp_1", gw.azureKey, "cred-az", "")
+		assert.Equal(t, http.StatusOK, code, string(out))
+		_, path, _, auth, _ := gw.up.last()
+		assert.Equal(t, "/openai/v1/responses/resp_1", path)
+		assert.Equal(t, "sk-cred-az", auth, "the api-key header")
 		gw.hook.next(t)
 	})
 
@@ -574,16 +592,19 @@ func BenchmarkGatewayRequest(b *testing.B) {
 		}
 	})
 
-	for _, tc := range []struct{ name, path, body string }{
-		{"chat", "/openai/v1/chat/completions", `{"model":"openai/gpt-4o","messages":[{"role":"user","content":"weather in paris?"}]}`},
-		{"responses", "/openai/v1/responses", `{"model":"openai/gpt-4o","input":"weather in paris?"}`},
-		{"responses_stream", "/openai/v1/responses", `{"model":"openai/gpt-4o","input":"weather in paris?","stream":true}`},
+	for _, tc := range []struct{ name, key, path, body string }{
+		{"chat", gw.key, "/openai/v1/chat/completions", `{"model":"openai/gpt-4o","messages":[{"role":"user","content":"weather in paris?"}]}`},
+		{"responses", gw.key, "/openai/v1/responses", `{"model":"openai/gpt-4o","input":"weather in paris?"}`},
+		{"responses_stream", gw.key, "/openai/v1/responses", `{"model":"openai/gpt-4o","input":"weather in paris?","stream":true}`},
+		{"azure_chat", gw.azureKey, "/openai/v1/chat/completions", `{"model":"azure/gpt-4o","messages":[{"role":"user","content":"weather in paris?"}]}`},
+		{"azure_responses", gw.azureKey, "/openai/v1/responses", `{"model":"azure/gpt-4o","input":"weather in paris?"}`},
+		{"azure_responses_stream", gw.azureKey, "/openai/v1/responses", `{"model":"azure/gpt-4o","input":"weather in paris?","stream":true}`},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				req := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.body))
-				req.Header.Set("Authorization", "Bearer "+gw.key)
+				req.Header.Set("Authorization", "Bearer "+tc.key)
 				rec := httptest.NewRecorder()
 				gw.handler.ServeHTTP(rec, req)
 				if rec.Code != http.StatusOK {

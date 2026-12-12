@@ -1,0 +1,48 @@
+meta {
+  name: Create - chat-only model (400)
+  type: http
+  seq: 14
+}
+
+post {
+  url: {{URL}}/openai/v1/responses
+  body: json
+  auth: inherit
+}
+
+headers {
+  Authorization: {{DIFFRACTLLM-TOKEN}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "model": "azure/FW-Kimi-K2.6",
+    "input": "hi"
+  }
+}
+
+tests {
+  test("400: the model serves chat only", function () {
+    expect(res.status).to.equal(400);
+    expect(res.body.error.param).to.equal("model");
+    expect(res.body.error.message).to.contain("does not support /v1/responses");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
+
+docs {
+  The catalog feed lists `azure/FW-Kimi-K2.6` (a Fireworks-hosted Foundry model) with
+  `supported_endpoints` that do not include `/v1/responses`. The gateway refuses it before any
+  call to Azure: "model azure/FW-Kimi-K2.6 does not support /v1/responses; use /v1/chat/completions".
+  Azure's own Responses route caps these models at 4,096 output tokens.
+
+  No deployment is needed: the request stops in the gateway. The model must still be allowed on the
+  virtual key and on the credential, or the request stops earlier with 403 or 503.
+
+  The Responses → Chat bridge (deferred work P0) will serve these models instead of refusing them.
+}

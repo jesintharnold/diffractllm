@@ -8,18 +8,18 @@ auth {
 }
 
 vars:pre-request {
-  CREDENTIAL_ID: <openai-credential-id>
+  CREDENTIAL_ID: {{AZURE_CREDENTIAL_ID}}
 }
 
 docs {
-  # OpenAI Responses API (phase 1)
+  # OpenAI Responses API
 
-  Provider: OpenAI only. Every route is also served at `/openai/...` without `/v1`, and at `/v1/...`.
+  Providers: OpenAI, and Azure (OpenAI models and the Foundry models that serve Responses). Every route is also served at `/openai/...` without `/v1`, and at `/v1/...`.
 
   ## Set up before you run
 
-  1. Set `CREDENTIAL_ID` (folder vars) to the id of an OpenAI credential on the virtual key.
-     Get it from **Admin > Providers > List credentials** (provider `openai`).
+  1. Set `AZURE_CREDENTIAL_ID` in `DiffractLLM/.env` to the id of the credential on the virtual key.
+     Get it from **Admin > Providers > List credentials**. The folder var `CREDENTIAL_ID` reads it.
   2. Run **Create** first. Its post-response script sets the runtime var `RESPONSE_ID`.
      The requests that use a stored response read `RESPONSE_ID`.
 
@@ -72,6 +72,9 @@ docs {
   - `GET /v1/responses/{id}?stream=true`: 400 on `stream`.
   - `POST /v1/responses/{id}/cancel`: no route (404).
   - WebSocket mode: no route.
-  - Providers other than OpenAI (Azure included): 400 on `model`,
-    "<kind> is not supported for provider <name>".
+  - Azure `input_tokens`: 400 on `model`, "responses_input_tokens is not supported for provider azure".
+    Azure has the route but answers "This model is not supported by Responses API" (tested 2026-11-29).
+  - A model whose feed row lists `supported_endpoints` without `/v1/responses` (Azure `FW-*`, the
+    audio models): 400 on `model`, "does not support /v1/responses; use /v1/chat/completions".
+  - Providers other than OpenAI and Azure: 400 on `model`, "<kind> is not supported for provider <name>".
 }

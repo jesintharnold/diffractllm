@@ -17,15 +17,15 @@ headers {
 
 body:json {
   {
-    "model": "openai/gpt-4o",
+    "model": "azure/gpt-6-luna",
     "input": "How many tokens is this sentence?"
   }
 }
 
 tests {
-  test("200 with a token count", function () {
-    expect(res.status).to.equal(200);
-    expect(res.body.input_tokens).to.be.a("number");
+  test("400: Azure does not count input tokens", function () {
+    expect(res.status).to.equal(400);
+    expect(res.body.error.message).to.contain("not supported for provider azure");
   });
 }
 

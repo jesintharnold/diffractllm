@@ -37,6 +37,25 @@ func PathFor(kind kinds.RequestKind) (string, bool) {
 	return p, ok
 }
 
+// ResponsesURL is base plus the Responses path of kind, with the response id and the client's query filled in.
+// OpenAI passes its endpoint; Azure passes {endpoint}/openai, so both send the same /v1/responses paths.
+func ResponsesURL(base string, kind kinds.RequestKind, responseID, rawQuery string) (string, error) {
+	if base == "" {
+		return "", errors.New("endpoint is required")
+	}
+	path, ok := PathFor(kind)
+	if !ok {
+		return "", fmt.Errorf("unsupported request kind %s", kind)
+	}
+	if responseID != "" {
+		path = strings.Replace(path, responseIDParam, url.PathEscape(responseID), 1)
+	}
+	if rawQuery != "" {
+		path += "?" + rawQuery
+	}
+	return strings.TrimRight(base, "/") + path, nil
+}
+
 func ProviderHeaders(stream bool) map[string]string {
 	headers := map[string]string{
 		"Content-Type": "application/json",
@@ -135,15 +154,9 @@ func (op *OpenAIProvider) responsesCall(rctx *reqctx.DiffractLLMContext, cred *c
 	if cred == nil {
 		return nil, errs.NewInternalError("openai", "credential is required", nil)
 	}
-	target, err := op.endpoint(cred, rctx.RequestKind)
+	target, err := ResponsesURL(cred.Endpoint, rctx.RequestKind, responseID, rawQuery)
 	if err != nil {
 		return nil, errs.NewInternalError("openai", "building url", err)
-	}
-	if responseID != "" {
-		target = strings.Replace(target, responseIDParam, url.PathEscape(responseID), 1)
-	}
-	if rawQuery != "" {
-		target += "?" + rawQuery
 	}
 	cfg := &ResponsesCallConfig{Provider: kinds.ProviderOpenAI, Method: method, URL: target, Headers: ProviderHeaders(stream)}
 	if raw != nil {

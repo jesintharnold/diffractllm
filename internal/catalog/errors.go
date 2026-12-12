@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"fmt"
 	"net/http"
 
 	"diffractllm/internal/core/errs"
@@ -17,4 +18,9 @@ func NewUnpricedModel(key kinds.CatalogKey) *errs.DiffractLLMError {
 		Component:     "pricing",
 		Details:       map[string]any{"model": key.SlashKey()},
 	}
+}
+
+func NewEndpointNotSupported(key kinds.CatalogKey, endpoint string) *errs.DiffractLLMError {
+	return errs.NewInvalidParameter("model",
+		fmt.Sprintf("model %s does not support %s; use /v1/chat/completions", key.SlashKey(), endpoint))
 }
