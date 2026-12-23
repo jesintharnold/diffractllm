@@ -24,6 +24,11 @@ npm-debug.log*
 .env.local
 .env.*.local
 
+# Keeps the folder that Go embeds, so go build works before the first console build
+!internal/ui/dist/
+internal/ui/dist/*
+!internal/ui/dist/.gitkeep
+
 # The console's entry page must be tracked despite **.html above
 !internal/ui/web/index.html
 

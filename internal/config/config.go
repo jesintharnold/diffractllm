@@ -26,6 +26,7 @@ type ServerConfig struct {
 	MockEnabled    bool     `mapstructure:"mock_enabled"`
 	AesPasskey     string   `mapstructure:"aes_pass_key"`
 	TrustedProxies []string `mapstructure:"trusted_proxies"`
+	UI             bool     `mapstructure:"ui"` // serve the console at /ui/
 }
 
 type UpstreamConfig struct {
@@ -161,6 +162,7 @@ func read() (*GatewayConfig, error) {
 	viper.SetDefault("server.db_path", "./data/diffractllm.db")
 	viper.SetDefault("server.max_body_size", 32768)        // KB -> 32MB
 	viper.SetDefault("server.trusted_proxies", []string{}) // trust nobody by default
+	viper.SetDefault("server.ui", true)
 
 	viper.SetDefault("upstream.max_idle_conns", 1000)
 	viper.SetDefault("upstream.max_conns_per_host", 5000) // >= max_concurrency; HTTP/2 opens extra conns only when streams run out

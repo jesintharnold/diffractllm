@@ -5,7 +5,7 @@ priority: "high"
 assignee: null
 dueDate: null
 created: "2026-12-23T17:30:00.000Z"
-modified: "2026-12-23T18:58:18.252Z"
+modified: "2026-12-23T19:12:56.498Z"
 completedAt: null
 labels: ["console", "ui", "design-v2"]
 order: "aK"
@@ -13,7 +13,7 @@ order: "aK"
 
 # Console v2: rebuild the console and serve it at /ui
 
-**Status:** plan approved (2026-12-24). Phase 1 is coded and waits for review.
+**Status:** plan approved (2026-12-24). Phase 1 is committed. Phase 2 is coded and waits for review.
 **Plan:** `reference/documentation/console-v2-plan.md` (version 2).
 **Design:** `ui/design/diffractllm-console-v2.pen`.
 
@@ -33,8 +33,8 @@ order: "aK"
 
 ## Done when
 - [x] Plan approved. One decision stays open: phone and tablet frames.
-- [ ] Phase 1: bugs B1 to B8 fixed, each with a test.
-- [ ] Phase 2: the binary serves the console at `/ui/`.
+- [x] Phase 1: bugs B1 to B8 fixed, each with a test.
+- [x] Phase 2: the binary serves the console at `/ui/`.
 - [ ] Phase 3: tokens, three modes, shell and shared components.
 - [ ] Phase 4: Catalog, Pricing, API keys, Virtual keys, Budgets.
 - [ ] Phase 5: Overview, Requests, request detail, session view.

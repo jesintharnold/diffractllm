@@ -13,8 +13,9 @@ import (
 
 const RequestIDKey = "request_id"
 
-// logDataPlaneKey marks LLM requests; their access line is Debug because logRequest already writes one.
-const logDataPlaneKey = "data_plane"
+// logQuietKey lowers the access line to Debug: LLM requests have their own line from logRequest, and
+// console files are not worth one.
+const logQuietKey = "log_quiet"
 
 func RequestIDMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -40,7 +41,7 @@ func AccessLogMiddleware(logger *zap.Logger) gin.HandlerFunc {
 		status := c.Writer.Status()
 		level := zapcore.InfoLevel
 		switch {
-		case path == "/health" || path == "/ready" || c.GetBool(logDataPlaneKey):
+		case path == "/health" || path == "/ready" || c.GetBool(logQuietKey):
 			level = zapcore.DebugLevel
 		case status >= http.StatusInternalServerError:
 			level = zapcore.ErrorLevel

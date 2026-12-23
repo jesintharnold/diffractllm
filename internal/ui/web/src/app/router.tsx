@@ -19,25 +19,28 @@ import VirtualKeysPage from '@/pages/virtual-keys'
 // Routes per ADR-001 §7. Screens not built yet render ComingSoonPage under their real path.
 const later = (path: string, title: string) => ({ path, element: <ComingSoonPage title={title} /> })
 
-export const router = createBrowserRouter([
-  {
-    element: <AppShell />,
-    children: [
-      { index: true, element: <OverviewPage /> },
-      { path: 'models/catalog', element: <CatalogPage /> },
-      { path: 'models/pricing', element: <PricingPage /> },
-      { path: 'models/api-keys', element: <ProvidersPage /> },
-      { path: 'models/api-keys/:provider', element: <ProviderPage /> },
-      { path: 'governance/virtual-keys', element: <VirtualKeysPage /> },
-      { path: 'governance/virtual-keys/:id', element: <VirtualKeyPage /> },
-      { path: 'governance/budgets', element: <BudgetsPage /> },
-      { path: 'governance/budgets/:id', element: <BudgetPage /> },
-      { path: 'governance/settings', element: <GovernanceSettingsPage /> },
-      { path: 'observability/requests', element: <RequestsPage /> },
-      { path: 'observability/requests/:id', element: <RequestPage /> },
-      { path: 'observability/settings', element: <ObservabilitySettingsPage /> },
-      later('settings/gateway', 'Gateway settings'),
-      { path: '*', element: <NotFoundPage /> },
-    ],
-  },
-])
+export const router = createBrowserRouter(
+  [
+    {
+      element: <AppShell />,
+      children: [
+        { index: true, element: <OverviewPage /> },
+        { path: 'models/catalog', element: <CatalogPage /> },
+        { path: 'models/pricing', element: <PricingPage /> },
+        { path: 'models/api-keys', element: <ProvidersPage /> },
+        { path: 'models/api-keys/:provider', element: <ProviderPage /> },
+        { path: 'governance/virtual-keys', element: <VirtualKeysPage /> },
+        { path: 'governance/virtual-keys/:id', element: <VirtualKeyPage /> },
+        { path: 'governance/budgets', element: <BudgetsPage /> },
+        { path: 'governance/budgets/:id', element: <BudgetPage /> },
+        { path: 'governance/settings', element: <GovernanceSettingsPage /> },
+        { path: 'observability/requests', element: <RequestsPage /> },
+        { path: 'observability/requests/:id', element: <RequestPage /> },
+        { path: 'observability/settings', element: <ObservabilitySettingsPage /> },
+        later('settings/gateway', 'Gateway settings'),
+        { path: '*', element: <NotFoundPage /> },
+      ],
+    },
+  ],
+  { basename: import.meta.env.BASE_URL },
+)

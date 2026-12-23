@@ -11,6 +11,7 @@ import (
 	"diffractllm/internal/logging"
 	"diffractllm/internal/providers"
 	"diffractllm/internal/providers/openai"
+	"diffractllm/internal/ui"
 )
 
 func (ds *DiffractLLMServer) routeHandlers() (http.Handler, error) {
@@ -43,7 +44,7 @@ func (ds *DiffractLLMServer) routeHandlers() (http.Handler, error) {
 			groups[descriptor.SDK] = sdkPath
 		}
 		handle := func(ctx *gin.Context) {
-			ctx.Set(logDataPlaneKey, true)
+			ctx.Set(logQuietKey, true)
 			for _, param := range ctx.Params {
 				ctx.Request.SetPathValue(param.Key, param.Value)
 			}
@@ -136,6 +137,14 @@ func (ds *DiffractLLMServer) routeHandlers() (http.Handler, error) {
 
 	// ----- END OF ADMIN HANDLERS ------
 
+	if ds.config.UI {
+		if console, ok := ui.Handler(); ok {
+			mountConsole(router, console)
+		} else {
+			ds.logger.Warn("console not in this binary; run npm run build in internal/ui/web, then build again")
+		}
+	}
+
 	router.NoRoute(func(ctx *gin.Context) {
 		ctx.AbortWithStatusJSON(http.StatusNotFound, gin.H{"error": "unknown or unsupported endpoint"})
 	})
@@ -145,4 +154,18 @@ func (ds *DiffractLLMServer) routeHandlers() (http.Handler, error) {
 	})
 
 	return router, nil
+}
+
+// mountConsole serves the console at its one address and sends the base URL there.
+func mountConsole(router *gin.Engine, console http.Handler) {
+	open := func(ctx *gin.Context) { ctx.Redirect(http.StatusFound, ui.Path) }
+	serve := func(ctx *gin.Context) {
+		ctx.Set(logQuietKey, true)
+		console.ServeHTTP(ctx.Writer, ctx.Request)
+	}
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		router.Handle(method, "/", open)
+		router.Handle(method, "/ui", open)
+		router.Handle(method, ui.Path+"*path", serve)
+	}
 }

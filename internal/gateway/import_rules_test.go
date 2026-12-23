@@ -12,7 +12,7 @@ var importLevels = []struct {
 	level    int
 	prefixes []string
 }{
-	{0, []string{"internal/config", "internal/logging", "internal/settings", "internal/worker", "internal/observability", "internal/buildinfo", "internal/core/errs"}},
+	{0, []string{"internal/config", "internal/logging", "internal/settings", "internal/worker", "internal/observability", "internal/buildinfo", "internal/core/errs", "internal/ui"}},
 	{1, []string{"internal/core/kinds"}},
 	{2, []string{"internal/catalog"}},
 	{3, []string{"internal/credential", "internal/governance/vkey", "internal/governance/budget", "internal/governance/usage"}},
