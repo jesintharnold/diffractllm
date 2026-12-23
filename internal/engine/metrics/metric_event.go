@@ -100,6 +100,10 @@ type EventRouting struct {
 	CredentialName string         `json:"credential_name,omitempty"`
 	AttemptCount   int            `json:"attempt_count,omitempty"`
 	Attempts       []EventAttempt `json:"attempts,omitempty"`
+	SessionID      string         `json:"session_id,omitempty"`
+	Affinity       string         `json:"affinity,omitempty"`
+	AffinitySource string         `json:"affinity_source,omitempty"`
+	AffinityReason string         `json:"affinity_reason,omitempty"`
 }
 
 type MetricEvent struct {

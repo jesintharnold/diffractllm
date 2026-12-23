@@ -18,7 +18,7 @@ var importLevels = []struct {
 	{3, []string{"internal/credential", "internal/governance/vkey", "internal/governance/budget", "internal/governance/usage"}},
 	{4, []string{"internal/core/reqctx"}},
 	{5, []string{"internal/core/hooks"}},
-	{6, []string{"internal/transport", "internal/engine/providerplane", "internal/engine/selection", "internal/providers"}},
+	{6, []string{"internal/transport", "internal/engine/providerplane", "internal/engine/affinity", "internal/engine/selection", "internal/providers"}},
 	// governance still takes the concrete sqlstore; it moves below storage with its Store interface.
 	{7, []string{"internal/storage"}},
 	{8, []string{"internal/governance", "internal/engine/metrics"}},

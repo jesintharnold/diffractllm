@@ -71,6 +71,10 @@ func (e *MetricEvent) fill(rctx *reqctx.DiffractLLMContext) {
 		if rctx.VirtualKeyPolicy != nil {
 			e.Routing.Mode = rctx.VirtualKeyPolicy.Mode
 		}
+		if a := &rctx.Affinity; a.Outcome != "" {
+			e.Routing.SessionID, e.Routing.Affinity = a.Session, string(a.Outcome)
+			e.Routing.AffinitySource, e.Routing.AffinityReason = a.Source, string(a.Reason)
+		}
 	}
 
 	for _, uh := range reqctx.UpstreamHeaders {

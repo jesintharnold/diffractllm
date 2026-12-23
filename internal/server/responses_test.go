@@ -98,14 +98,22 @@ type fakeOpenAI struct {
 	method, path, query, auth string
 	body                      []byte
 	stream                    string
+	failAuth                  string // calls with this Authorization answer failStatus
+	failStatus                int
 }
 
 func (f *fakeOpenAI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	f.mu.Lock()
 	f.method, f.path, f.query, f.auth, f.body = r.Method, r.URL.Path, r.URL.RawQuery, cmp.Or(r.Header.Get("Authorization"), r.Header.Get("api-key")), body
-	stream := f.stream
+	stream, failed := f.stream, f.failAuth != "" && f.auth == f.failAuth
+	status := f.failStatus
 	f.mu.Unlock()
+	if failed {
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, `{"error":{"message":"upstream refused"}}`)
+		return
+	}
 	r.URL.Path = strings.TrimPrefix(r.URL.Path, "/openai") // Azure serves the same API under /openai
 
 	w.Header().Set("Content-Type", "application/json")
@@ -139,6 +147,12 @@ func (f *fakeOpenAI) last() (method, path, query, auth string, body []byte) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.method, f.path, f.query, f.auth, f.body
+}
+
+func (f *fakeOpenAI) fail(auth string, status int) {
+	f.mu.Lock()
+	f.failAuth, f.failStatus = auth, status
+	f.mu.Unlock()
 }
 
 func (f *fakeOpenAI) setStream(s string) {
@@ -279,7 +293,7 @@ func newResponsesGateway(t testing.TB) *responsesGateway {
 	ds := &DiffractLLMServer{
 		logger: zap.NewNop(), config: &config.ServerConfig{MaxBodySize: 1024},
 		governance: g, CtxPool: reqctx.NewDiffractLLMContextPool(), HookEngine: engine,
-		ModelCatalog: catalog, CredentialPlane: plane, selectionEngine: selection.NewSelectionEngine(plane),
+		ModelCatalog: catalog, CredentialPlane: plane, selectionEngine: selection.NewSelectionEngine(plane, nil),
 		ProviderRegistry: registry,
 		// Most tests here send provider ids with the pin, as before sealed ids; TestResponsesSealedIDs turns this off.
 		responseIDs: responseIDPolicy{sealer: testSealer(t), allowUnmanaged: true},

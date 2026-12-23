@@ -59,6 +59,13 @@ func (ds *DiffractLLMServer) logRequest(rctx *reqctx.DiffractLLMContext) {
 			zap.String("credential_id", cred.ID),
 			zap.String("credential_name", cred.Name))
 	}
+	if a := &rctx.Affinity; a.Outcome != "" {
+		fields = append(fields,
+			zap.String("affinity", string(a.Outcome)),
+			zap.String("session_id", a.Session),
+			zap.String("affinity_source", a.Source),
+			zap.String("affinity_reason", string(a.Reason)))
+	}
 	if rctx.StreamChunks > 0 || rctx.StreamAborted {
 		fields = append(fields,
 			zap.Int32("stream_chunks", rctx.StreamChunks),

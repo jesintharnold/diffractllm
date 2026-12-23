@@ -35,6 +35,10 @@ const (
 	colRoutingCredentialName
 	colRoutingAttempts
 	colRoutingAttemptList
+	colRoutingSessionID
+	colRoutingAffinity
+	colRoutingAffinitySource
+	colRoutingAffinityReason
 	colLLMRequestedModel
 	colLLMProvider
 	colLLMModel
@@ -84,6 +88,10 @@ var eventColumnNames = [numEventCols]string{
 	colRoutingCredentialName:     "routing_credential_name",
 	colRoutingAttempts:           "routing_attempts",
 	colRoutingAttemptList:        "routing_attempt_list",
+	colRoutingSessionID:          "routing_session_id",
+	colRoutingAffinity:           "routing_affinity",
+	colRoutingAffinitySource:     "routing_affinity_source",
+	colRoutingAffinityReason:     "routing_affinity_reason",
 	colLLMRequestedModel:         "llm_requested_model",
 	colLLMProvider:               "llm_provider",
 	colLLMModel:                  "llm_model",
@@ -165,6 +173,10 @@ func (e *MetricEvent) toAppenderValues(dst []driver.Value) error {
 		dst[colRoutingCredentialName] = nullCheck(rt.CredentialName)
 		dst[colRoutingAttempts] = nz(rt.AttemptCount)
 		dst[colRoutingAttemptList] = js(rt.Attempts)
+		dst[colRoutingSessionID] = nullCheck(rt.SessionID)
+		dst[colRoutingAffinity] = nullCheck(rt.Affinity)
+		dst[colRoutingAffinitySource] = nullCheck(rt.AffinitySource)
+		dst[colRoutingAffinityReason] = nullCheck(rt.AffinityReason)
 	}
 
 	if l := e.LLM; l != nil {

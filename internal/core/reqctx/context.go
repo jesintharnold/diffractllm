@@ -42,6 +42,7 @@ type DiffractLLMContext struct {
 	RequestedModel        string
 	RequestedCredentialID string // from HeaderCredentialID; pins the credential, no fallback
 	SelectedCredential    *credential.Credential
+	Affinity              Affinity
 
 	// === PROXY OUTCOME FIELDS ===
 	UpstreamStatus   int // last HTTP status the provider returned, retries included
@@ -195,6 +196,7 @@ func (rc *DiffractLLMContext) reset() {
 	rc.RequestedModel = ""
 	rc.RequestedCredentialID = ""
 	rc.SelectedCredential = nil
+	rc.Affinity = Affinity{}
 
 	rc.AuthFrozen = false
 	rc.UpstreamStatus = 0

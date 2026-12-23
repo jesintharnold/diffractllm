@@ -12,6 +12,7 @@ import (
 	"diffractllm/internal/core/kinds"
 	"diffractllm/internal/core/reqctx"
 	"diffractllm/internal/credential"
+	"diffractllm/internal/engine/affinity"
 	vkeypkg "diffractllm/internal/governance/vkey"
 	"diffractllm/internal/logging"
 )
@@ -27,17 +28,19 @@ type Selector interface {
 type SelectionEngine struct {
 	providerplane    CredentialSource
 	selectors        map[vkeypkg.LBKind]Selector
+	affinity         *affinity.Engine
 	logger           *zap.Logger
 	logWarnedLBKinds sync.Map // LB kinds already warned about; one Warn each, not one per request
 }
 
-func NewSelectionEngine(plane CredentialSource) *SelectionEngine {
+func NewSelectionEngine(plane CredentialSource, aff *affinity.Engine) *SelectionEngine {
 	return &SelectionEngine{
 		providerplane: plane,
 		selectors: map[vkeypkg.LBKind]Selector{
 			vkeypkg.LBRoundRobin: newRoundRobin(),
 		},
-		logger: logging.For("dataplane"),
+		affinity: aff,
+		logger:   logging.For("dataplane"),
 	}
 }
 
@@ -89,7 +92,10 @@ func (se *SelectionEngine) resolveExplicit(rctx *reqctx.DiffractLLMContext, key 
 		return nil, noCredential(rctx, key.SlashKey())
 	}
 
-	chosen := se.pick(rctx, vk, key, creds)
+	chosen := se.affinity.Resolve(rctx, vk, map[kinds.Provider][]*credential.Credential{key.Provider: creds})
+	if chosen == nil {
+		chosen = se.pick(rctx, vk, key, creds)
+	}
 	if chosen == nil {
 		return nil, noCredential(rctx, key.SlashKey())
 	}
@@ -110,6 +116,11 @@ func (se *SelectionEngine) resolveWeighted(rctx *reqctx.DiffractLLMContext, key 
 	}
 	if len(viable) == 0 {
 		return nil, noCredential(rctx, key.ModelName)
+	}
+
+	if chosen := se.affinity.Resolve(rctx, vk, viable); chosen != nil {
+		key.Provider = chosen.Provider
+		return se.commit(rctx, key, chosen), nil
 	}
 
 	provider := se.pickProvider(rctx, viable, vk)

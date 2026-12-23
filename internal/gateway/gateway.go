@@ -17,6 +17,7 @@ import (
 	"diffractllm/internal/catalog"
 	"diffractllm/internal/config"
 	"diffractllm/internal/core/kinds"
+	"diffractllm/internal/engine/affinity"
 	"diffractllm/internal/engine/metrics"
 	"diffractllm/internal/engine/providerplane"
 	"diffractllm/internal/engine/selection"
@@ -128,8 +129,12 @@ func (gw *gatewayImpl) Initialize() error {
 	}
 	gw.governance = gov
 
+	aff, err := affinity.New(affinity.NewMemory(), reg)
+	if err != nil {
+		return fmt.Errorf("affinity: %w", err)
+	}
 	gw.modelplane = providerplane.NewProviderPlane(credentials)
-	gw.dataplane = selection.NewSelectionEngine(gw.modelplane)
+	gw.dataplane = selection.NewSelectionEngine(gw.modelplane, aff)
 
 	registry := providers.NewProviderInstance()
 	transport := transport.NewTransport(cfg.Upstream, upstreamMap(upstreams))
@@ -148,6 +153,11 @@ func (gw *gatewayImpl) Initialize() error {
 		return fmt.Errorf("server.aes_pass_key: %w", err)
 	}
 	gw.server.SetResponseIDPolicy(sealer, govSettings.Running())
+
+	// Before the metrics hooks: the metrics event reads the final affinity reason.
+	if err := gw.server.HookEngine.AddPostCallHook(aff); err != nil {
+		return fmt.Errorf("affinity hook: %w", err)
+	}
 
 	if mc := cfg.MetricsEngine; mc != nil && mc.Enabled {
 		events := metrics.NewDuckDBStore(context.Background())
