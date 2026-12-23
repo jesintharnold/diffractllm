@@ -49,8 +49,12 @@ function problem(key: Key, text: string): string | undefined {
 }
 
 function SettingsPage({ view }: { view: SettingsView<GovernanceSettings> }) {
-  const editor = useSettingsEditor(URL, view)
-  const [text, setText] = useState(() => toText(view.settings))
+  // Only what was typed is kept here, over the saved values, so a refetch cannot remove it.
+  const [edits, setEdits] = useState<Partial<Text>>({})
+  const text: Text = { ...toText(view.settings), ...edits }
+  const editor = useSettingsEditor(URL, view, () => {
+    setEdits({})
+  })
 
   const errors = Object.fromEntries(KEYS.map((k) => [k, problem(k, text[k])])) as Record<
     Key,
@@ -66,7 +70,7 @@ function SettingsPage({ view }: { view: SettingsView<GovernanceSettings> }) {
       value={text[key]}
       error={errors[key]}
       onChange={(v) => {
-        setText({ ...text, [key]: v })
+        setEdits({ ...edits, [key]: v })
       }}
     />
   )
@@ -144,8 +148,7 @@ export default function GovernanceSettingsPage() {
   const settings = useSettings<GovernanceSettings>(URL)
 
   if (settings.data) {
-    // Remount when the saved values change, so the form starts from what is stored.
-    return <SettingsPage key={JSON.stringify(settings.data.settings)} view={settings.data} />
+    return <SettingsPage view={settings.data} />
   }
   return (
     <>

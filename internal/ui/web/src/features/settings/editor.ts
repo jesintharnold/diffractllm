@@ -13,7 +13,8 @@ function outcome(view: SettingsView<unknown>): string {
 }
 
 // Save and Reset for one settings page, each ending in a toast that says when the change applies.
-export function useSettingsEditor<T>(url: string, view: SettingsView<T>) {
+// `onStored` runs once the server holds the values: the page then drops its edits.
+export function useSettingsEditor<T>(url: string, view: SettingsView<T>, onStored: () => void) {
   const save = useSaveSettings<T>(url)
   const reset = useResetSettings<T>(url)
   return {
@@ -21,14 +22,19 @@ export function useSettingsEditor<T>(url: string, view: SettingsView<T>) {
     overridden: JSON.stringify(view.settings) !== JSON.stringify(view.defaults),
     save: (next: T) => {
       save.mutate(next, {
-        onSuccess: (saved) => toast.success('Settings saved', { description: outcome(saved) }),
+        onSuccess: (saved) => {
+          onStored()
+          toast.success('Settings saved', { description: outcome(saved) })
+        },
         onError: (err) => toast.error(`Could not save settings: ${err.message}`),
       })
     },
     reset: () => {
       reset.mutate(undefined, {
-        onSuccess: (saved) =>
-          toast.success('Settings reset to default', { description: outcome(saved) }),
+        onSuccess: (saved) => {
+          onStored()
+          toast.success('Settings reset to default', { description: outcome(saved) })
+        },
         onError: (err) => toast.error(`Could not reset settings: ${err.message}`),
       })
     },

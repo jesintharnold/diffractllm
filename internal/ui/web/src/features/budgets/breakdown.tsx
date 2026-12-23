@@ -3,6 +3,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import type { SpendRow } from '@/features/budgets/api'
 import { SquareMeter } from '@/components/charts/square-meter'
 import { aggregate } from '@/features/budgets/spend'
+import { percent } from '@/features/budgets/budget'
 import { formatCount, formatUSD } from '@/lib/format'
 import { providerLabel } from '@/lib/provider-colors'
 
@@ -58,7 +59,7 @@ export function SpendBreakdown({
                   <span className="truncate font-mono">{m.model || 'unknown'}</span>
                 </span>
                 <span className="w-24 text-right font-mono text-muted-foreground tabular-nums">
-                  {formatCount(m.requests).value}
+                  {formatCount(m.requests)}
                 </span>
                 <span className="w-28 text-right font-mono tabular-nums">
                   {formatUSD(m.spend_usd).value}
@@ -71,7 +72,7 @@ export function SpendBreakdown({
                     label={`${providerLabel(m.provider)} ${m.model} share of spend`}
                   />
                   <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                    {Math.round(share * 100)}%
+                    {percent(share)}
                   </span>
                 </span>
               </div>

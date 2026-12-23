@@ -51,6 +51,15 @@ export default defineConfig([
     },
   },
   {
+    // react-router's viewTransition prop still works; the console v2 shell replaces it.
+    files: [
+      'src/components/layout/app-sidebar.tsx',
+      'src/features/overview/budget-alert.tsx',
+      'src/pages/not-found.tsx',
+    ],
+    rules: { '@typescript-eslint/no-deprecated': 'off' },
+  },
+  {
     // API paths live only in src/app/endpoints.ts, so a backend route change is a one-line edit.
     files: ['src/**/*.{ts,tsx}'],
     ignores: ['src/app/endpoints.ts'],

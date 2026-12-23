@@ -36,7 +36,7 @@ export default function CatalogPage() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const summary = useCatalogSummary()
   const { sync, syncing: waiting } = useSyncCatalog((outcome) => {
-    if (outcome.ok) toast.success(`Catalog synced: ${formatCount(outcome.models).value} models`)
+    if (outcome.ok) toast.success(`Catalog synced: ${formatCount(outcome.models)} models`)
     else toast.error(`Catalog sync failed: ${outcome.error}`)
   })
   const { list, box } = useIndicator(tab)

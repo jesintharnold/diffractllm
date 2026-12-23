@@ -1,11 +1,11 @@
 ---
 id: "console-v2-rebuild-the-console-and-serve-it-at-ui-2026-12-23"
-status: "backlog"
+status: "in-progress"
 priority: "high"
 assignee: null
 dueDate: null
 created: "2026-12-23T17:30:00.000Z"
-modified: "2026-12-23T17:30:00.000Z"
+modified: "2026-12-23T18:58:18.252Z"
 completedAt: null
 labels: ["console", "ui", "design-v2"]
 order: "aK"
@@ -13,8 +13,8 @@ order: "aK"
 
 # Console v2: rebuild the console and serve it at /ui
 
-**Status:** audit done, plan written (2026-12-23). Plan not yet approved. No code changed.
-**Plan:** `reference/documentation/console-v2-plan.md` (version 1).
+**Status:** plan approved (2026-12-24). Phase 1 is coded and waits for review.
+**Plan:** `reference/documentation/console-v2-plan.md` (version 2).
 **Design:** `ui/design/diffractllm-console-v2.pen`.
 
 ## Why
@@ -28,11 +28,11 @@ order: "aK"
 - Keep the code base and change it screen by screen.
 - 48 components: 42 shared, 6 for one feature. Anything used on two or more screens is shared.
 - Open-source parts with our tokens: shadcn/Radix (have), visx for charts, TanStack Table, react-hook-form. No animation library.
-- The Go binary embeds the console. `/ui/` is the real address; `/` and `/diffractllm` redirect to it.
+- The Go binary embeds the console. It has one address, `/ui/`. The base URL `/` redirects to it.
 - Login comes later. The plan keeps the places for it.
 
 ## Done when
-- [ ] Plan approved, with the 5 decisions in section 15.
+- [x] Plan approved. One decision stays open: phone and tablet frames.
 - [ ] Phase 1: bugs B1 to B8 fixed, each with a test.
 - [ ] Phase 2: the binary serves the console at `/ui/`.
 - [ ] Phase 3: tokens, three modes, shell and shared components.
@@ -43,7 +43,6 @@ order: "aK"
 - [ ] Console rules in `AGENTS.md` updated (radius, charts, font weight); L12, L13 and L18 closed.
 
 ## Not in this story
-- Login and access control for the console and `/v1/admin`.
-- `Idempotency-Key` and `If-Match` on the admin API (plan section 7.3).
+- Login, access control, `Idempotency-Key` and `If-Match` for `/v1/admin`: see `admin-api-login-safe-retries-and-lost-update-prote-2026-12-24.md`.
 
 Source: audit of `internal/ui` and design v2, 2026-12-23.

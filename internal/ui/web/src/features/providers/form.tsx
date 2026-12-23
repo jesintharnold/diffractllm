@@ -1,4 +1,4 @@
-import { addHours, startOfDay } from 'date-fns'
+import { addHours } from 'date-fns'
 import { Calendar as CalendarIcon, ChevronDown, Clock, Plus, Search, X } from 'lucide-react'
 import { useDeferredValue, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
@@ -24,11 +24,12 @@ import {
   timeOf,
 } from '@/features/providers/expiry'
 import { inputLike } from '@/features/providers/form-utils'
+import { useTimezone, utcToZoned } from '@/lib/timezone'
 import { cn } from '@/lib/utils'
 
 // Form pieces shared by the credential and provider-settings drawers (design 04.3–04.5).
 
-// Expiry as a moment: a quick "in N hours", or a day from the calendar at a time of day (default
+// Expiry as a moment in the display zone: a quick "in N hours", or a day from the calendar at a time of day (default
 // 23:59). Picking closes the popover; editing the time of a chosen day applies at once. Null never expires.
 export function ExpiryPicker({
   value,
@@ -45,18 +46,21 @@ export function ExpiryPicker({
   const [open, setOpen] = useState(false)
   const [time, setTime] = useState(DAY_END)
   const now = new Date()
-  const today = startOfDay(now)
+  const { zone } = useTimezone()
+  // The calendar works in plain days: the ones these instants fall on in the display zone.
+  const today = utcToZoned(now, zone).day
+  const day = value ? utcToZoned(value, zone).day : undefined
   const pick = (d: Date | null) => {
     onChange(d)
     setOpen(false)
   }
   const clock = isHHmm(time) ? time : DAY_END // a half-typed time falls back to the end of the day
-  const timeInPast = value !== null && isHHmm(time) && atTime(value, time) <= now
+  const timeInPast = day !== undefined && isHHmm(time) && atTime(day, time, zone) <= now
   return (
     <Popover
       open={open}
       onOpenChange={(next) => {
-        if (next) setTime(value ? timeOf(value) : DAY_END)
+        if (next) setTime(value ? timeOf(value, zone) : DAY_END)
         setOpen(next)
       }}
     >
@@ -72,7 +76,7 @@ export function ExpiryPicker({
         >
           <CalendarIcon className="size-3.5 shrink-0 text-muted-foreground" />
           <span className={cn('truncate', !compact && 'flex-1', !value && 'text-muted-foreground')}>
-            {value ? expiryField(value, now) : 'No expiry'}
+            {value ? expiryField(value, zone, now) : 'No expiry'}
           </span>
           <ChevronDown className="size-3.5 text-muted-foreground" />
         </button>
@@ -99,11 +103,12 @@ export function ExpiryPicker({
         </div>
         <Calendar
           mode="single"
-          selected={value ?? undefined}
-          defaultMonth={value ?? today}
+          selected={day}
+          defaultMonth={day ?? today}
+          today={today}
           disabled={{ before: today }}
           onSelect={(d) => {
-            if (d) pick(expiryOn(d, clock))
+            if (d) pick(expiryOn(d, clock, zone))
           }}
           className="p-3 [--cell-size:--spacing(8)]"
         />
@@ -120,7 +125,9 @@ export function ExpiryPicker({
               onChange={(e) => {
                 const t = e.target.value
                 setTime(t)
-                if (value && isHHmm(t) && atTime(value, t) > new Date()) onChange(atTime(value, t))
+                if (!day || !isHHmm(t)) return
+                const at = atTime(day, t, zone)
+                if (at > new Date()) onChange(at)
               }}
               className="h-7 w-24 pl-7 font-mono text-xs md:text-xs"
             />
@@ -139,7 +146,7 @@ export function ExpiryPicker({
           <button
             type="button"
             onClick={() => {
-              pick(expiryOn(today, clock))
+              pick(expiryOn(today, clock, zone))
             }}
             className="text-xs font-medium text-primary"
           >

@@ -1,18 +1,14 @@
-import { Check, CircleCheck, Copy, TriangleAlert, X } from 'lucide-react'
-import { useState } from 'react'
+import { Check, CircleCheck, Copy, TriangleAlert } from 'lucide-react'
+import { useRef, useState } from 'react'
 import { floatingSheet, floatingSheetOverlay } from '@/components/floating-sheet'
 import { Button } from '@/components/ui/button'
-import {
-  Sheet,
-  SheetClose,
-  SheetContent,
-  SheetDescription,
-  SheetTitle,
-} from '@/components/ui/sheet'
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { Group } from '@/features/providers/form'
+import { copyFrom } from '@/lib/clipboard'
 
 // The full secret, shown once after a key is created or rotated (design 05.3b). The page keeps it
-// in state only while this is open; nothing here is stored.
+// in state only while this is open; nothing here is stored. It closes only by its button: Escape or a
+// click outside would lose the secret for good.
 export function SecretSheet({
   secret,
   title,
@@ -24,25 +20,28 @@ export function SecretSheet({
   subtitle: string
   onClose: () => void
 }) {
-  const [copied, setCopied] = useState(false)
-  const copy = async () => {
-    if (!secret) return
-    await navigator.clipboard.writeText(secret)
-    setCopied(true)
-    setTimeout(() => {
-      setCopied(false)
-    }, 2000)
+  const code = useRef<HTMLElement>(null)
+  const [copy, setCopy] = useState<'done' | 'failed' | null>(null)
+  const copySecret = async () => {
+    if (!code.current) return
+    const done = await copyFrom(code.current)
+    setCopy(done ? 'done' : 'failed')
+    if (done) {
+      setTimeout(() => {
+        setCopy(null)
+      }, 2000)
+    }
+  }
+  const keepOpen = (e: Event) => {
+    e.preventDefault()
   }
 
   return (
-    <Sheet
-      open={secret !== null}
-      onOpenChange={(open) => {
-        if (!open) onClose()
-      }}
-    >
+    <Sheet open={secret !== null}>
       <SheetContent
         showCloseButton={false}
+        onEscapeKeyDown={keepOpen}
+        onInteractOutside={keepOpen}
         overlayClassName={floatingSheetOverlay}
         className={floatingSheet}
       >
@@ -54,24 +53,28 @@ export function SecretSheet({
             <SheetTitle className="text-base font-semibold">{title}</SheetTitle>
             <SheetDescription className="truncate text-xs">{subtitle}</SheetDescription>
           </div>
-          <SheetClose asChild>
-            <Button variant="ghost" size="icon-sm" aria-label="Close">
-              <X />
-            </Button>
-          </SheetClose>
         </header>
 
         <div className="flex min-h-0 flex-1 flex-col gap-6 px-5 py-5">
           <Group label="Secret">
             <div className="flex items-center gap-3 rounded-lg border bg-muted py-3 pr-3 pl-3.5">
-              <code className="min-w-0 flex-1 font-mono text-xs break-all" data-testid="secret">
+              <code
+                ref={code}
+                className="min-w-0 flex-1 font-mono text-xs break-all"
+                data-testid="secret"
+              >
                 {secret}
               </code>
-              <Button variant="outline" size="sm" onClick={() => void copy()}>
-                {copied ? <Check /> : <Copy className="text-muted-foreground" />}
-                {copied ? 'Copied' : 'Copy'}
+              <Button variant="outline" size="sm" onClick={() => void copySecret()}>
+                {copy === 'done' ? <Check /> : <Copy className="text-muted-foreground" />}
+                {copy === 'done' ? 'Copied' : 'Copy'}
               </Button>
             </div>
+            {copy === 'failed' && (
+              <p role="alert" className="text-[11px] text-destructive">
+                The browser blocked the copy. The key is selected: press Ctrl+C or ⌘C.
+              </p>
+            )}
             <div className="flex gap-2.5 rounded-lg border border-warning/50 bg-muted px-3 py-2.5">
               <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-warning" />
               <p className="text-[11px] leading-relaxed text-muted-foreground">
@@ -92,7 +95,7 @@ export function SecretSheet({
 
         <footer className="flex items-center justify-end gap-2.5 border-t bg-muted px-5 py-3.5">
           <Button onClick={onClose} className="min-w-20">
-            Done
+            I saved the key
           </Button>
         </footer>
       </SheetContent>

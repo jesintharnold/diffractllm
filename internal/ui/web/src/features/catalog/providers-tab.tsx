@@ -83,9 +83,9 @@ export function ProvidersTab() {
                       {providerLabel(r.name)}
                     </span>
                   </TableCell>
-                  <TableCell className="px-1.5 font-mono">{formatCount(r.models).value}</TableCell>
+                  <TableCell className="px-1.5 font-mono">{formatCount(r.models)}</TableCell>
                   <TableCell className="px-1.5 font-mono">
-                    {usageMissing ? '—' : formatCount(r.requests).value}
+                    {usageMissing ? '—' : formatCount(r.requests)}
                   </TableCell>
                   <TableCell className="px-1.5 font-mono text-muted-foreground">
                     {usageMissing ? '—' : text(formatCompact(r.tokens))}
@@ -101,7 +101,7 @@ export function ProvidersTab() {
       </div>
       {!loading && rows.length > 0 && (
         <Pager
-          summary={`Showing ${String((current - 1) * PAGE + 1)}–${String(Math.min(current * PAGE, rows.length))} of ${String(rows.length)} providers · ${formatCount(models).value} models configured`}
+          summary={`Showing ${String((current - 1) * PAGE + 1)}–${String(Math.min(current * PAGE, rows.length))} of ${String(rows.length)} providers · ${formatCount(models)} models configured`}
           page={current}
           pages={pages}
           onPage={setPage}

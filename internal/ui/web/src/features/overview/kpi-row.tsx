@@ -1,8 +1,8 @@
 import { MetricTile } from '@/components/metric-tile'
 import { useOverviewStats } from '@/features/metrics/api'
 import {
+  countParts,
   formatCompact,
-  formatCount,
   formatLatency,
   formatPercent,
   formatUSD,
@@ -24,7 +24,7 @@ export function KpiRow({ window }: { window: RangeWindow }) {
     : undefined
 
   const tiles: { label: string; value?: Formatted }[] = [
-    { label: 'REQUESTS', value: s && formatCount(s.requests) },
+    { label: 'REQUESTS', value: s && countParts(s.requests) },
     { label: 'ERROR RATE', value: s && formatPercent(s.error_rate) },
     { label: 'p95 LATENCY', value: latency },
     { label: 'TOKENS', value: s && formatCompact(s.total_tokens) },

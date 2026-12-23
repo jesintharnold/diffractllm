@@ -12,7 +12,9 @@ export function tick(ms: number): string {
 }
 
 // Money on a detail page is shown to the digit the lines add up to: $0.01219.
-export const dollars = (usd: number) => `$${usd.toFixed(5)}`
+// A cost too small for five digits is not zero, so it does not read as zero.
+export const dollars = (usd: number) =>
+  usd > 0 && usd < 0.000005 ? '<$0.00001' : `$${usd.toFixed(5)}`
 
 export const nanoUSD = (usd: number) => Math.round(usd * 1e9).toLocaleString('en-US')
 

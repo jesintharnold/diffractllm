@@ -25,6 +25,7 @@ import {
 import { issueOf } from '@/features/providers/attention'
 import { useClock } from '@/lib/clock'
 import { providerLabel } from '@/lib/provider-colors'
+import { useTimezone } from '@/lib/timezone'
 
 // The providers this build can set up: supported here and backed by a registered adapter.
 function useAvailable() {
@@ -94,8 +95,9 @@ function ProviderPicker({ onPick }: { onPick: (p: SupportedProvider) => void }) 
 }
 
 function Attention({ creds }: { creds: Credential[] }) {
+  const { zone } = useTimezone()
   const items = creds.flatMap((c) => {
-    const issue = issueOf(c)
+    const issue = issueOf(c, zone)
     return issue ? [{ c, issue }] : []
   })
   if (items.length === 0) return null

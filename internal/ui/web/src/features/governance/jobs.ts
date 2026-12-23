@@ -6,8 +6,7 @@ type Detail = Record<string, number> | undefined
 
 const amount = (d: Detail, key: string, one: string, many = `${one}s`) => {
   const n = d?.[key] ?? 0
-  const f = formatCount(n)
-  return `${f.value}${f.unit ?? ''} ${n === 1 ? one : many}`
+  return `${formatCount(n)} ${n === 1 ? one : many}`
 }
 
 // The two kinds of button: pull from the database, or push to it. `busy` is the label while it runs.

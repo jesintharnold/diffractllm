@@ -40,9 +40,14 @@ const cents = new Intl.NumberFormat('en-US', {
   maximumSignificantDigits: 2,
 })
 
-// 12,481 · above a million, compact: 14.2 M
-export const formatCount = (n: number): Formatted =>
+// 12,481 · from a million, compact: 14.2M. Tiles that style the unit apart use countParts.
+export const countParts = (n: number): Formatted =>
   n < 1_000_000 ? { value: grouped.format(n) } : split(compact, n)
+
+export function formatCount(n: number): string {
+  const { value, unit = '' } = countParts(n)
+  return value + unit
+}
 
 // 2,186 → 2.2 K · 14,200,000 → 14.2 M
 export const formatCompact = (n: number): Formatted => split(compact, n)

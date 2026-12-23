@@ -1,7 +1,7 @@
-import { differenceInCalendarDays } from 'date-fns'
 import type { KeyList } from '@/features/keys/api'
 import { EXPIRY_WARNING_DAYS } from '@/features/providers/attention'
 import { expiresIn, expiryStamp } from '@/features/providers/expiry'
+import { calendarDaysBetween } from '@/lib/timezone'
 
 export interface KeyIssue {
   id: string
@@ -14,7 +14,7 @@ const short = (id: string) => (id.length > 12 ? `${id.slice(0, 6)}…${id.slice(
 
 // What needs a person on the keys list: unreadable keys, and active keys expiring or expired.
 // A disabled key is the owner's choice, so it is not flagged.
-export function keyIssues(list: KeyList, now = new Date()): KeyIssue[] {
+export function keyIssues(list: KeyList, zone: string, now = new Date()): KeyIssue[] {
   const issues: KeyIssue[] = []
   if (list.skipped > 0) {
     issues.push({
@@ -31,14 +31,14 @@ export function keyIssues(list: KeyList, now = new Date()): KeyIssue[] {
       issues.push({
         id: k.id,
         title: `${k.client_id} has expired`,
-        detail: `Expired ${expiryStamp(at, now)}. Extend its expiry to let the client back in.`,
+        detail: `Expired ${expiryStamp(at, zone, now)}. Extend its expiry to let the client back in.`,
         to,
       })
-    } else if (differenceInCalendarDays(at, now) <= EXPIRY_WARNING_DAYS) {
+    } else if (calendarDaysBetween(now, at, zone) <= EXPIRY_WARNING_DAYS) {
       issues.push({
         id: k.id,
-        title: `${k.client_id} expires ${expiresIn(at, now)}`,
-        detail: `${expiryStamp(at, now)}. Extend its expiry, or the client loses access.`,
+        title: `${k.client_id} expires ${expiresIn(at, zone, now)}`,
+        detail: `${expiryStamp(at, zone, now)}. Extend its expiry, or the client loses access.`,
         to,
       })
     }

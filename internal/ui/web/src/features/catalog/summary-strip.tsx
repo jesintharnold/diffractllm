@@ -26,9 +26,9 @@ export function SummaryStrip() {
 
   const stats: { label: string; value?: string; tone?: string; title?: string }[] = [
     { label: 'Providers', value: s && `${String(s.providers.length)} live` },
-    { label: 'Models', value: s && formatCount(s.models).value },
-    { label: 'Priced', value: s && formatCount(s.priced).value, tone: 'text-success' },
-    { label: 'Unpriced', value: s && formatCount(s.unpriced).value, tone: 'text-warning' },
+    { label: 'Models', value: s && formatCount(s.models) },
+    { label: 'Priced', value: s && formatCount(s.priced), tone: 'text-success' },
+    { label: 'Unpriced', value: s && formatCount(s.unpriced), tone: 'text-warning' },
     {
       label: 'Spend · 24h',
       value: spend.isError ? '—' : spend.data && formatUSD(spend.data.spend_usd).value,

@@ -77,7 +77,7 @@ export function SpendSection({ budgetId }: { budgetId: string }) {
             {formatUSD(shown.spend).value}
           </span>
           <span className="text-xs text-muted-foreground">
-            {formatCount(shown.requests).value} {shown.requests === 1 ? 'request' : 'requests'} ·{' '}
+            {formatCount(shown.requests)} {shown.requests === 1 ? 'request' : 'requests'} ·{' '}
             {caption}
           </span>
           {point && data && (
@@ -125,14 +125,14 @@ export function SpendSection({ budgetId }: { budgetId: string }) {
               formatTick={moneyTick}
               describe={(bar) => {
                 const p = requestsAt.get(bar.t)
-                return `${bucketSpan(new Date(bar.t), data.bucket_seconds, zone)}: ${formatUSD(p?.spend_usd ?? 0).value}, ${formatCount(p?.requests ?? 0).value} requests`
+                return `${bucketSpan(new Date(bar.t), data.bucket_seconds, zone)}: ${formatUSD(p?.spend_usd ?? 0).value}, ${formatCount(p?.requests ?? 0)} requests`
               }}
               tooltip={(bar) => {
                 const p = requestsAt.get(bar.t)
                 return (
                   <>
                     <TipRow label="Spend" value={formatUSD(p?.spend_usd ?? 0).value} />
-                    <TipRow label="Requests" value={formatCount(p?.requests ?? 0).value} />
+                    <TipRow label="Requests" value={formatCount(p?.requests ?? 0)} />
                   </>
                 )
               }}

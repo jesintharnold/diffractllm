@@ -2,6 +2,8 @@ import { Loader2, Lock, Trash2, Wallet, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { floatingSheet, floatingSheetOverlay } from '@/components/floating-sheet'
+import { GuardedSheet } from '@/components/guarded-sheet'
+import { useUnsavedChanges } from '@/components/unsaved-changes'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -11,13 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import {
-  Sheet,
-  SheetClose,
-  SheetContent,
-  SheetDescription,
-  SheetTitle,
-} from '@/components/ui/sheet'
+import { SheetClose, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import {
   useCreateBudget,
   useDeleteBudget,
@@ -122,6 +118,8 @@ function BudgetForm({
   const [busy, setBusy] = useState<'save' | 'delete' | null>(null)
   const [armed, setArmed] = useState(false)
   const [nameTaken, setNameTaken] = useState(false)
+
+  useUnsavedChanges([name, limit, win, enforce])
 
   const nano = parseUSD(limit)
   const duration = durationOf(win)
@@ -398,7 +396,7 @@ export function BudgetSheet({
   onDeleted?: () => void
 }) {
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <GuardedSheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         showCloseButton={false}
         overlayClassName={floatingSheetOverlay}
@@ -436,6 +434,6 @@ export function BudgetSheet({
           }}
         />
       </SheetContent>
-    </Sheet>
+    </GuardedSheet>
   )
 }

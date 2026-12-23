@@ -270,7 +270,7 @@ export function ModelsTab() {
 
       {total > 0 && (
         <Pager
-          summary={`Showing ${formatCount((page - 1) * MODELS_PAGE + 1).value}–${formatCount(Math.min(page * MODELS_PAGE, total)).value} of ${formatCount(total).value} models`}
+          summary={`Showing ${formatCount((page - 1) * MODELS_PAGE + 1)}–${formatCount(Math.min(page * MODELS_PAGE, total))} of ${formatCount(total)} models`}
           page={page}
           pages={pages}
           onPage={setPage}

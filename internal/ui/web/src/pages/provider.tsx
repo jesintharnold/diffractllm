@@ -26,11 +26,12 @@ import {
   useUpdateCredential,
   type Credential,
 } from '@/features/providers/api'
-import { EXPIRY_WARNING_DAYS, expiryLabel, isLive, issueOf } from '@/features/providers/attention'
+import { EXPIRY_WARNING_DAYS, expiryText, isLive, issueOf } from '@/features/providers/attention'
 import { CredentialSheet } from '@/features/providers/credential-sheet'
 import { ProviderSettingsSheet } from '@/features/providers/settings-sheet'
 import { useClock } from '@/lib/clock'
 import { providerLabel } from '@/lib/provider-colors'
+import { useTimezone } from '@/lib/timezone'
 import { cn } from '@/lib/utils'
 
 const PAGE = 10
@@ -52,7 +53,7 @@ function EnabledSwitch({ c }: { c: Credential }) {
   const update = useUpdateCredential()
   return (
     <Switch
-      checked={c.enabled}
+      checked={update.isPending ? (update.variables.patch.enabled ?? c.enabled) : c.enabled}
       disabled={update.isPending}
       aria-label={`${c.enabled ? 'Disable' : 'Enable'} ${c.name}`}
       onCheckedChange={(enabled) => {
@@ -80,6 +81,7 @@ export default function ProviderPage() {
     editing: null,
   })
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const { zone } = useTimezone()
   useClock(30_000) // keeps "3 min ago" and expiry labels current
 
   const azure = provider === 'azure'
@@ -90,10 +92,10 @@ export default function ProviderPage() {
   const row = providers.data?.find((p) => p.name === provider)
   const supported = isSupported(provider) && row?.adapter_enabled !== false
   const expiring = rows.filter((c) => {
-    const i = issueOf(c)
+    const i = issueOf(c, zone)
     return i !== null && i.kind !== 'disabled'
   }).length
-  const attention = rows.filter((c) => issueOf(c) !== null).length
+  const attention = rows.filter((c) => issueOf(c, zone) !== null).length
 
   const pages = Math.max(1, Math.ceil(rows.length / PAGE))
   const current = Math.min(page, pages)
@@ -245,7 +247,7 @@ export default function ProviderPage() {
                       </TableRow>
                     ) : (
                       visible.map((c) => {
-                        const issue = issueOf(c)
+                        const issue = issueOf(c, zone)
                         const dueSoon = issue !== null && issue.kind !== 'disabled'
                         return (
                           <TableRow
@@ -279,7 +281,7 @@ export default function ProviderPage() {
                                 dueSoon ? 'text-warning' : 'text-muted-foreground',
                               )}
                             >
-                              {expiryLabel(c)}
+                              {expiryText(c.expires_at, zone)}
                             </TableCell>
                             <TableCell className="px-1.5 font-mono text-muted-foreground">
                               {lastUsed(c)}

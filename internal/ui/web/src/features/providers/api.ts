@@ -1,7 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, type QueryKey } from '@tanstack/react-query'
 import { API } from '@/app/endpoints'
 import { CATALOG_KEY, type CatalogModel } from '@/features/catalog/api'
 import { apiGet, apiSend } from '@/lib/api'
+import { useWrite } from '@/lib/use-write'
 
 // Providers the console can set up today; others appear once their adapter ships.
 export const SUPPORTED = ['openai', 'azure'] as const
@@ -164,35 +165,32 @@ export function useProviderModels(provider: string, q: string, enabled: boolean)
   })
 }
 
-function useInvalidating<V, R>(fn: (v: V) => Promise<R>) {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: fn,
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: KEY })
-      void queryClient.invalidateQueries({ queryKey: CATALOG_KEY })
-    },
-  })
-}
+const REFRESH: [QueryKey, ...QueryKey[]] = [KEY, CATALOG_KEY]
 
 export const useCreateCredential = () =>
-  useInvalidating((c: CredentialCreate) =>
-    apiSend<Credential>('POST', API.admin.providers.credentials(c.provider), c),
+  useWrite(
+    (c: CredentialCreate) =>
+      apiSend<Credential>('POST', API.admin.providers.credentials(c.provider), c),
+    REFRESH,
   )
 
 export const useUpdateCredential = () =>
-  useInvalidating(
+  useWrite(
     ({ provider, id, patch }: { provider: string; id: string; patch: CredentialUpdate }) =>
       apiSend<Credential>('PUT', API.admin.providers.credential(provider, id), patch),
+    REFRESH,
+    { wait: true },
   )
 
 export const useDeleteCredential = () =>
-  useInvalidating(({ provider, id }: { provider: string; id: string }) =>
-    apiSend<undefined>('DELETE', API.admin.providers.credential(provider, id)),
+  useWrite(
+    ({ provider, id }: { provider: string; id: string }) =>
+      apiSend<undefined>('DELETE', API.admin.providers.credential(provider, id)),
+    REFRESH,
   )
 
 export const useSaveProviderSettings = () =>
-  useInvalidating(
+  useWrite(
     ({
       provider,
       body,
@@ -200,4 +198,5 @@ export const useSaveProviderSettings = () =>
       provider: string
       body: { network_config: NetworkConfig; proxy_config?: ProxyConfig; confirm_unsafe?: boolean }
     }) => apiSend<ProviderRow>('PUT', API.admin.providers.settings(provider), body),
+    REFRESH,
   )

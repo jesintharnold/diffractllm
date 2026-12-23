@@ -95,8 +95,15 @@ function numberProblem(key: NumKey, text: string): string | undefined {
 }
 
 function SettingsPage({ view }: { view: SettingsView<ObservabilitySettings> }) {
-  const editor = useSettingsEditor(URL, view)
-  const [form, setForm] = useState(() => toForm(view.settings))
+  // Only what was changed is kept here, over the saved values, so a refetch cannot remove it.
+  const [edits, setEdits] = useState<Partial<Omit<Form, 'numbers'>>>({})
+  const [numbers, setNumbers] = useState<Partial<Form['numbers']>>({})
+  const saved = toForm(view.settings)
+  const form: Form = { ...saved, ...edits, numbers: { ...saved.numbers, ...numbers } }
+  const editor = useSettingsEditor(URL, view, () => {
+    setEdits({})
+    setNumbers({})
+  })
 
   const errors = Object.fromEntries(
     NUM_KEYS.map((k) => [k, numberProblem(k, form.numbers[k])]),
@@ -110,7 +117,6 @@ function SettingsPage({ view }: { view: SettingsView<ObservabilitySettings> }) {
     errors.payload_retention_days = 'Cannot exceed the events retention'
   }
 
-  const saved = toForm(view.settings)
   const dirty =
     form.enabled !== saved.enabled ||
     form.mode !== saved.mode ||
@@ -125,7 +131,7 @@ function SettingsPage({ view }: { view: SettingsView<ObservabilitySettings> }) {
       value={form.numbers[key]}
       error={errors[key]}
       onChange={(v) => {
-        setForm({ ...form, numbers: { ...form.numbers, [key]: v } })
+        setNumbers({ ...numbers, [key]: v })
       }}
     />
   )
@@ -159,7 +165,7 @@ function SettingsPage({ view }: { view: SettingsView<ObservabilitySettings> }) {
             detail="Turning this off leaves usage accounting intact but empties the Requests page"
             checked={form.enabled}
             onChange={(enabled) => {
-              setForm({ ...form, enabled })
+              setEdits({ ...edits, enabled })
             }}
           />
           <FieldRow>
@@ -172,7 +178,7 @@ function SettingsPage({ view }: { view: SettingsView<ObservabilitySettings> }) {
               value={form.mode}
               options={PAYLOAD_MODES}
               onChange={(mode) => {
-                setForm({ ...form, mode })
+                setEdits({ ...edits, mode })
               }}
             />
           </Field>
@@ -194,7 +200,7 @@ function SettingsPage({ view }: { view: SettingsView<ObservabilitySettings> }) {
               value={form.level}
               options={LOG_LEVELS}
               onChange={(level) => {
-                setForm({ ...form, level })
+                setEdits({ ...edits, level })
               }}
             />
           </Field>
@@ -208,8 +214,7 @@ export default function ObservabilitySettingsPage() {
   const settings = useSettings<ObservabilitySettings>(URL)
 
   if (settings.data) {
-    // Remount when the saved values change, so the form starts from what is stored.
-    return <SettingsPage key={JSON.stringify(settings.data.settings)} view={settings.data} />
+    return <SettingsPage view={settings.data} />
   }
   return (
     <>

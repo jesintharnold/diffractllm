@@ -1,4 +1,4 @@
-import { format, formatDistanceToNowStrict } from 'date-fns'
+import { formatDistanceToNowStrict } from 'date-fns'
 import { ArrowLeft, KeyRound, Loader2, RefreshCw, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
@@ -41,6 +41,7 @@ import {
 import { SecretSheet } from '@/features/keys/secret-sheet'
 import { ExpiryPicker } from '@/features/providers/form'
 import { formatCount } from '@/lib/format'
+import { formatInZone, useTimezone } from '@/lib/timezone'
 import { cn } from '@/lib/utils'
 
 const MIN_SAVING_MS = 600 // a local save answers in milliseconds; keep the spinner visible
@@ -48,7 +49,9 @@ const MIN_SAVING_MS = 600 // a local save answers in milliseconds; keep the spin
 function RoutingCard({ k }: { k: VirtualKey }) {
   const update = useUpdateRouting()
   const initial = fromConfigs(k.provider_configs)
-  const [drafts, setDrafts] = useState<RouteDraft[]>(initial)
+  // Null until something is changed, so a refetch updates the card but never removes an edit.
+  const [edited, setEdited] = useState<RouteDraft[] | null>(null)
+  const drafts = edited ?? initial
   const [saving, setSaving] = useState(false)
   const dirty = JSON.stringify(drafts) !== JSON.stringify(initial)
   const problem = routingProblem(drafts)
@@ -68,6 +71,7 @@ function RoutingCard({ k }: { k: VirtualKey }) {
         }),
         new Promise((r) => setTimeout(r, MIN_SAVING_MS)),
       ])
+      setEdited(null)
       toast.success('Routing saved')
     } catch (err) {
       toast.error(`Could not save routing: ${err instanceof Error ? err.message : String(err)}`)
@@ -81,7 +85,7 @@ function RoutingCard({ k }: { k: VirtualKey }) {
       <div className="px-5 pt-4 pb-5">
         <RoutingEditor
           value={drafts}
-          onChange={setDrafts}
+          onChange={setEdited}
           lead={<h2 className="text-sm font-semibold">Providers and routing</h2>}
         />
       </div>
@@ -100,7 +104,7 @@ function RoutingCard({ k }: { k: VirtualKey }) {
             variant="outline"
             disabled={saving}
             onClick={() => {
-              setDrafts(initial)
+              setEdited(null)
             }}
           >
             Discard
@@ -172,7 +176,7 @@ function BudgetCard({ budgetId }: { budgetId: string }) {
           />
           <div className="flex flex-col gap-2.5">
             <DetailRow label="window resets">{resetsIn(b)}</DetailRow>
-            <DetailRow label="requests">{formatCount(b.request_count ?? 0).value}</DetailRow>
+            <DetailRow label="requests">{formatCount(b.request_count ?? 0)}</DetailRow>
             <DetailRow label="enforcement">{isEnforced(b) ? 'enforced' : 'not enforced'}</DetailRow>
           </div>
         </>
@@ -184,6 +188,7 @@ function BudgetCard({ budgetId }: { budgetId: string }) {
 function IdentityCard({ k }: { k: VirtualKey }) {
   const usage = useKeyUsage()
   const expiry = useSetKeyExpiry()
+  const { zone } = useTimezone()
   const u = usage.data?.get(k.id)
   return (
     <section className="flex flex-col gap-3.5 rounded-xl border bg-card p-5">
@@ -192,7 +197,9 @@ function IdentityCard({ k }: { k: VirtualKey }) {
         <DetailRow label="key">{k.display_prefix}…</DetailRow>
         <DetailRow label="client">{k.client_id}</DetailRow>
         <DetailRow label="status">{k.is_active ? 'enabled' : 'disabled'}</DetailRow>
-        <DetailRow label="created">{format(new Date(k.created_at), 'MMM d, yyyy')}</DetailRow>
+        <DetailRow label="created">
+          {formatInZone(new Date(k.created_at), zone, 'MMM d, yyyy')}
+        </DetailRow>
         <div className="flex items-center justify-between gap-3 text-xs">
           <span className="text-muted-foreground">expires</span>
           <ExpiryPicker
@@ -214,7 +221,7 @@ function IdentityCard({ k }: { k: VirtualKey }) {
           {u ? formatDistanceToNowStrict(new Date(u.last_used_at), { addSuffix: true }) : '—'}
         </DetailRow>
         <DetailRow label="requests · 24h">
-          {usage.isError ? '—' : formatCount(u?.requests ?? 0).value}
+          {usage.isError ? '—' : formatCount(u?.requests ?? 0)}
         </DetailRow>
         <DetailRow label="mode">{k.mode}</DetailRow>
         <DetailRow label="load balancer">{k.load_balancer.replaceAll('_', ' ')}</DetailRow>
@@ -239,7 +246,6 @@ export default function VirtualKeyPage() {
     rotate.mutate(k.id, {
       onSuccess: (res) => {
         setSecret(res)
-        toast.success('Secret rotated')
       },
       onError: (err) => toast.error(`Could not rotate the secret: ${err.message}`),
     })
@@ -331,8 +337,7 @@ export default function VirtualKeyPage() {
           </p>
         ) : (
           <div className="grid items-start gap-4 duration-300 animate-in fade-in-0 lg:grid-cols-[minmax(0,1fr)_340px]">
-            {/* Remount when the saved routing changes, so the form restarts from what is stored. */}
-            <RoutingCard key={k.updated_at} k={k} />
+            <RoutingCard key={k.id} k={k} />
             <div className="flex flex-col gap-4">
               <BudgetCard budgetId={k.budget_id} />
               <IdentityCard k={k} />

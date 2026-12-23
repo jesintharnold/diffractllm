@@ -1,7 +1,8 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, type QueryKey } from '@tanstack/react-query'
 import { API } from '@/app/endpoints'
 import { apiGet, apiSend } from '@/lib/api'
 import { windowParams, type RangeWindow } from '@/lib/time-range'
+import { useWrite } from '@/lib/use-write'
 
 // core.Budget. Money is nano-USD here, unlike the metrics endpoints, which send USD.
 export interface Budget {
@@ -95,26 +96,20 @@ export function useBudgetSpend(
   })
 }
 
-function useInvalidating<V, R>(fn: (v: V) => Promise<R>) {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: fn,
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['governance'] })
-    },
-  })
-}
+const REFRESH: [QueryKey] = [['governance']]
 
 export const useCreateBudget = () =>
-  useInvalidating((body: BudgetInput) => apiSend<Budget>('POST', API.admin.budgets, body))
+  useWrite((body: BudgetInput) => apiSend<Budget>('POST', API.admin.budgets, body), REFRESH)
 
 export const useUpdateBudget = () =>
-  useInvalidating(({ id, patch }: { id: string; patch: BudgetPatch }) =>
-    apiSend<Budget>('PUT', API.admin.budget(id), patch),
+  useWrite(
+    ({ id, patch }: { id: string; patch: BudgetPatch }) =>
+      apiSend<Budget>('PUT', API.admin.budget(id), patch),
+    REFRESH,
   )
 
 export const useDeleteBudget = () =>
-  useInvalidating((id: string) => apiSend<undefined>('DELETE', API.admin.budget(id)))
+  useWrite((id: string) => apiSend<undefined>('DELETE', API.admin.budget(id)), REFRESH)
 
 export const nanoToUSD = (nano: number) => nano / 1e9
 

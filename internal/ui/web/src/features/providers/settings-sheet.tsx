@@ -2,16 +2,12 @@ import { Loader2, Plus, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { floatingSheetOverlay, floatingSheetWide } from '@/components/floating-sheet'
+import { GuardedSheet } from '@/components/guarded-sheet'
+import { useUnsavedChanges } from '@/components/unsaved-changes'
 import { ProviderLogo } from '@/components/provider-logo'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import {
-  Sheet,
-  SheetClose,
-  SheetContent,
-  SheetDescription,
-  SheetTitle,
-} from '@/components/ui/sheet'
+import { SheetClose, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
@@ -128,6 +124,7 @@ function SettingsForm({
   const [form, setForm] = useState(() => toForm(initial))
   const [saving, setSaving] = useState(false)
   const [confirmUnsafe, setConfirmUnsafe] = useState(false)
+  useUnsavedChanges(form)
   const set = (patch: Partial<Form>) => {
     setForm({ ...form, ...patch })
     setConfirmUnsafe(false)
@@ -476,7 +473,7 @@ export function ProviderSettingsSheet({
 }) {
   const settings = useProviderSettings(provider, open)
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <GuardedSheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         showCloseButton={false}
         overlayClassName={floatingSheetOverlay}
@@ -521,6 +518,6 @@ export function ProviderSettingsSheet({
           </div>
         )}
       </SheetContent>
-    </Sheet>
+    </GuardedSheet>
   )
 }

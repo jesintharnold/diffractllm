@@ -166,7 +166,11 @@ export function statusLabel(b: Budget): string {
   return isEnforced(b) ? 'Limit reached' : 'Over limit'
 }
 
-export const percent = (ratio: number) => `${String(Math.round(ratio * 100))}%`
+// 99.6% stays "99%": 100% is only shown once the limit is really reached.
+export function percent(ratio: number): string {
+  const rounded = Math.round(ratio * 100)
+  return `${String(ratio < 1 ? Math.min(rounded, 99) : rounded)}%`
+}
 
 // ---------- the window clock ----------
 

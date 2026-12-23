@@ -222,7 +222,7 @@ export default function BudgetPage() {
               />
               <StatTile
                 label="Requests this window"
-                value={formatCount(requests).value}
+                value={formatCount(requests)}
                 sub={
                   requests > 0
                     ? `${formatUSD(spent / 1e9 / requests).value} average per request`

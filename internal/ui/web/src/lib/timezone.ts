@@ -1,5 +1,5 @@
 import { TZDate } from '@date-fns/tz'
-import { format, isValid, parse } from 'date-fns'
+import { differenceInCalendarDays, format, isValid, parse } from 'date-fns'
 import { createContext, useContext } from 'react'
 
 // Display timezone. The server only ever sees UTC; the zone decides how times are shown and
@@ -34,6 +34,10 @@ export function zoneLabel(zone: string, now: Date = new Date()): string {
 export function formatInZone(instant: Date, zone: string, pattern = 'MMM d, HH:mm'): string {
   return format(new TZDate(instant, zone), pattern)
 }
+
+// Midnights crossed between two instants, counted in `zone`.
+export const calendarDaysBetween = (from: Date, to: Date, zone: string): number =>
+  differenceInCalendarDays(new TZDate(to, zone), new TZDate(from, zone))
 
 export type Meridiem = 'AM' | 'PM'
 

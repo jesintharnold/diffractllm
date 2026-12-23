@@ -1,12 +1,18 @@
 import { Button } from '@/components/ui/button'
-import { useOverviewStats, useRecentRequests, useRequestSummary } from '@/features/metrics/api'
+import { useOverviewStats, useRecentRequests } from '@/features/metrics/api'
+import type { RequestsView } from '@/features/overview/use-requests-view'
 import type { RangeWindow } from '@/lib/time-range'
 
 // One banner for the whole page: if the tiles, the chart or the recent requests failed to load,
-// say so once and retry them all. Same query keys as the widgets, so this adds no requests.
-export function MetricsErrorBanner({ window }: { window: RangeWindow }) {
+// say so once and retry them all. It reads the widgets' own queries, so this adds no requests.
+export function MetricsErrorBanner({
+  window,
+  summary,
+}: {
+  window: RangeWindow
+  summary: RequestsView['summary']
+}) {
   const stats = useOverviewStats(window)
-  const summary = useRequestSummary(window)
   const recent = useRecentRequests()
   const failed = [stats, summary, recent].filter((q) => q.isError && !q.data)
   const first = failed[0]

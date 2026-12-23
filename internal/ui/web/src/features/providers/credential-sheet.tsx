@@ -2,16 +2,12 @@ import { ChevronRight, Loader2, Lock, Plus, Trash2, TriangleAlert, X } from 'luc
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { floatingSheetOverlay, floatingSheetWide } from '@/components/floating-sheet'
+import { GuardedSheet } from '@/components/guarded-sheet'
+import { useUnsavedChanges } from '@/components/unsaved-changes'
 import { ProviderLogo } from '@/components/provider-logo'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import {
-  Sheet,
-  SheetClose,
-  SheetContent,
-  SheetDescription,
-  SheetTitle,
-} from '@/components/ui/sheet'
+import { SheetClose, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import {
   DEFAULT_ENDPOINT,
   isSupported,
@@ -34,6 +30,7 @@ import {
   SwitchRow,
 } from '@/features/providers/form'
 import { providerLabel } from '@/lib/provider-colors'
+import { useTimezone } from '@/lib/timezone'
 
 const MIN_SAVING_MS = 600 // a local save answers in milliseconds; keep the spinner visible
 
@@ -281,6 +278,7 @@ function CredentialForm({
 }) {
   const create = useCreateCredential()
   const update = useUpdateCredential()
+  const { zone } = useTimezone()
   const remove = useDeleteCredential()
   const azure = provider === 'azure'
   const label = providerLabel(provider)
@@ -326,13 +324,14 @@ function CredentialForm({
     enabled,
   ])
   const [initialSnapshot] = useState(snapshot)
+  useUnsavedChanges(snapshot)
   const dirty = editing === null || snapshot !== initialSnapshot
 
   const usesKey = !azure || mode === 'azure_api_key'
   const keyStored = Boolean(editing?.api_key)
   const secretStored =
     before?.auth_mode === 'azure_service_principal' && Boolean(before.client_secret)
-  const issue = editing ? issueOf(editing) : null
+  const issue = editing ? issueOf(editing, zone) : null
 
   const problem = (() => {
     if (name.trim() === '') return 'Name is required'
@@ -720,7 +719,7 @@ export function CredentialSheet({
   onOpenChange: (open: boolean) => void
 }) {
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <GuardedSheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         showCloseButton={false}
         overlayClassName={floatingSheetOverlay}
@@ -756,6 +755,6 @@ export function CredentialSheet({
           }}
         />
       </SheetContent>
-    </Sheet>
+    </GuardedSheet>
   )
 }

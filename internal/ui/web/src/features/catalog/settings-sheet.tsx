@@ -2,11 +2,12 @@ import { Loader2, Settings, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { floatingSheet, floatingSheetOverlay } from '@/components/floating-sheet'
+import { GuardedSheet } from '@/components/guarded-sheet'
+import { useUnsavedChanges } from '@/components/unsaved-changes'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
-  Sheet,
   SheetClose,
   SheetContent,
   SheetDescription,
@@ -61,6 +62,8 @@ function SettingsForm({ initial, onSaved }: { initial: CatalogSettings; onSaved:
     String(initial.interval_seconds / UNITS[unitFor(initial.interval_seconds)]),
   )
   const [saving, setSaving] = useState(false)
+
+  useUnsavedChanges([form, unit, interval])
 
   const intervalSeconds = Math.round(Number(interval) * UNITS[unit])
   const next: CatalogSettings = { ...form, interval_seconds: intervalSeconds }
@@ -235,7 +238,7 @@ export function CatalogSettingsSheet({
   const settings = useCatalogSettings()
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <GuardedSheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         showCloseButton={false}
         overlayClassName={floatingSheetOverlay}
@@ -279,6 +282,6 @@ export function CatalogSettingsSheet({
           </div>
         )}
       </SheetContent>
-    </Sheet>
+    </GuardedSheet>
   )
 }

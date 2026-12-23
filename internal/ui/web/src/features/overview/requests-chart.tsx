@@ -1,14 +1,13 @@
 import { useMemo } from 'react'
 import { DrillBreadcrumb, SelectionChips } from '@/components/charts/drill-controls'
 import { SquareHistogram, TipRow, type Bar } from '@/components/charts/square-histogram'
-import { drillFlags, useDrillDown } from '@/components/charts/use-drill-down'
+import { drillFlags } from '@/components/charts/use-drill-down'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useRequestSummary, type RequestSummary } from '@/features/metrics/api'
+import type { RequestSummary } from '@/features/metrics/api'
+import type { RequestsView } from '@/features/overview/use-requests-view'
 import { formatCount } from '@/lib/format'
 import { CANCELLED_COLOR, ERROR_COLOR, providerColor, sortProviders } from '@/lib/provider-colors'
 import { bucketSpan, countTick } from '@/lib/series'
-import { specLabel, useTimeRange, type RangeWindow } from '@/lib/time-range'
-import { useTimezone } from '@/lib/timezone'
 import { cn } from '@/lib/utils'
 
 // Squares tall: 18 is six between each y tick. Budgets keep the histogram's default of 13.
@@ -40,16 +39,7 @@ function toRows(summary: RequestSummary): { rows: Row[]; providers: string[] } {
 // Requests per bar, stacked by provider with cancelled above them and errors always on top. The
 // histogram, zoom and selection are the shared ones (see components/charts); zooming sets the
 // page's range, so the tiles above follow the chart.
-export function RequestsChart({ window }: { window: RangeWindow }) {
-  const [spec, setSpec] = useTimeRange()
-  const { zone } = useTimezone()
-  const drill = useDrillDown({
-    zone,
-    baseWindow: window,
-    baseLabel: specLabel(spec, zone),
-    page: { spec, setSpec },
-  })
-  const summary = useRequestSummary(drill.window, { bucket: drill.bucket, zone })
+export function RequestsChart({ drill, summary, zone }: RequestsView) {
   const data = summary.data
 
   const model = useMemo(() => (data ? toRows(data) : null), [data])
@@ -131,7 +121,7 @@ export function RequestsChart({ window }: { window: RangeWindow }) {
             label="Requests per interval"
             formatTick={countTick}
             describe={(bar) =>
-              `${bucketSpan(new Date(bar.t), data.bucket_seconds, zone)}: ${formatCount(rowAt.get(bar.t)?.total ?? 0).value} requests`
+              `${bucketSpan(new Date(bar.t), data.bucket_seconds, zone)}: ${formatCount(rowAt.get(bar.t)?.total ?? 0)} requests`
             }
             tooltip={(bar) => {
               const row = rowAt.get(bar.t)
@@ -144,21 +134,17 @@ export function RequestsChart({ window }: { window: RangeWindow }) {
                       <TipRow
                         key={p}
                         label={p}
-                        value={formatCount(row.providers[p] ?? 0).value}
+                        value={formatCount(row.providers[p] ?? 0)}
                         color={providerColor(p)}
                       />
                     ))}
-                  <TipRow
-                    label="errors"
-                    value={formatCount(row.errors).value}
-                    color={ERROR_COLOR}
-                  />
+                  <TipRow label="errors" value={formatCount(row.errors)} color={ERROR_COLOR} />
                   <TipRow
                     label="cancelled"
-                    value={formatCount(row.cancelled).value}
+                    value={formatCount(row.cancelled)}
                     color={CANCELLED_COLOR}
                   />
-                  <TipRow label="Total" value={formatCount(row.total).value} />
+                  <TipRow label="Total" value={formatCount(row.total)} />
                 </>
               )
             }}

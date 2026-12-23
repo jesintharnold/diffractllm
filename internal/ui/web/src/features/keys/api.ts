@@ -1,6 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, type QueryKey } from '@tanstack/react-query'
 import { API } from '@/app/endpoints'
 import { apiGet, apiSend } from '@/lib/api'
+import { useWrite } from '@/lib/use-write'
 
 export interface ProviderConfig {
   provider: string
@@ -90,44 +91,45 @@ export function useKeyUsage() {
   })
 }
 
-function useInvalidating<V, R>(fn: (v: V) => Promise<R>) {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: fn,
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['governance'] })
-      void queryClient.invalidateQueries({ queryKey: USAGE })
-    },
-  })
-}
+// A key and its budget change together, so every write reads both again.
+const REFRESH: [QueryKey, ...QueryKey[]] = [['governance'], USAGE]
 
 export const useCreateKey = () =>
-  useInvalidating((req: CreateKeyRequest) =>
-    apiSend<CreatedKey>('POST', API.admin.virtualKeys, req),
+  useWrite(
+    (req: CreateKeyRequest) => apiSend<CreatedKey>('POST', API.admin.virtualKeys, req),
+    REFRESH,
   )
 
 export const useUpdateRouting = () =>
-  useInvalidating(({ id, body }: { id: string; body: RoutingUpdate }) =>
-    apiSend<VirtualKey>('PUT', API.admin.virtualKeyRouting(id), body),
+  useWrite(
+    ({ id, body }: { id: string; body: RoutingUpdate }) =>
+      apiSend<VirtualKey>('PUT', API.admin.virtualKeyRouting(id), body),
+    REFRESH,
+    { wait: true },
   )
 
 export const useRotateKey = () =>
-  useInvalidating((id: string) => apiSend<CreatedKey>('POST', API.admin.virtualKeyRotate(id)))
+  useWrite((id: string) => apiSend<CreatedKey>('POST', API.admin.virtualKeyRotate(id)), REFRESH)
 
 export const useSetKeyStatus = () =>
-  useInvalidating(({ id, active }: { id: string; active: boolean }) =>
-    apiSend<VirtualKey>('PUT', API.admin.virtualKeyStatus(id), { is_active: active }),
+  useWrite(
+    ({ id, active }: { id: string; active: boolean }) =>
+      apiSend<VirtualKey>('PUT', API.admin.virtualKeyStatus(id), { is_active: active }),
+    REFRESH,
+    { wait: true },
   )
 
 // `expires_at` sets a new expiry; null removes it.
 export const useSetKeyExpiry = () =>
-  useInvalidating(({ id, expiresAt }: { id: string; expiresAt: string | null }) =>
-    apiSend<VirtualKey>(
-      'PUT',
-      API.admin.virtualKeyExpiry(id),
-      expiresAt ? { expires_at: expiresAt } : { clear_expiry: true },
-    ),
+  useWrite(
+    ({ id, expiresAt }: { id: string; expiresAt: string | null }) =>
+      apiSend<VirtualKey>(
+        'PUT',
+        API.admin.virtualKeyExpiry(id),
+        expiresAt ? { expires_at: expiresAt } : { clear_expiry: true },
+      ),
+    REFRESH,
   )
 
 export const useDeleteKey = () =>
-  useInvalidating((id: string) => apiSend<undefined>('DELETE', API.admin.virtualKey(id)))
+  useWrite((id: string) => apiSend<undefined>('DELETE', API.admin.virtualKey(id)), REFRESH)

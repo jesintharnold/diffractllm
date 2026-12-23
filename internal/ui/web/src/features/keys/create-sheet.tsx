@@ -2,15 +2,11 @@ import { KeyRound, Loader2, X } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { floatingSheetOverlay, floatingSheetWide } from '@/components/floating-sheet'
+import { GuardedSheet } from '@/components/guarded-sheet'
+import { useUnsavedChanges } from '@/components/unsaved-changes'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import {
-  Sheet,
-  SheetClose,
-  SheetContent,
-  SheetDescription,
-  SheetTitle,
-} from '@/components/ui/sheet'
+import { SheetClose, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { useCreateKey, type CreatedKey } from '@/features/keys/api'
 import { BudgetPicker } from '@/features/keys/budget-picker'
 import { RoutingEditor } from '@/features/keys/routing'
@@ -39,6 +35,8 @@ function CreateForm({ onCreated }: { onCreated: (created: CreatedKey) => void })
   const firstProvider = [...new Set((creds.data ?? []).map((c) => c.provider))].sort()[0]
   const drafts = edited ?? (firstProvider ? [newDraft(firstProvider)] : [])
 
+  useUnsavedChanges([client, budgetId, edited, expiry])
+
   const problem =
     client.trim() === ''
       ? 'Client name is required'
@@ -61,7 +59,6 @@ function CreateForm({ onCreated }: { onCreated: (created: CreatedKey) => void })
         }),
         new Promise((r) => setTimeout(r, MIN_SAVING_MS)),
       ])
-      toast.success('Key created')
       onCreated(created)
     } catch (err) {
       toast.error(`Could not create the key: ${err instanceof Error ? err.message : String(err)}`)
@@ -162,7 +159,7 @@ export function CreateKeySheet({
   onCreated: (created: CreatedKey) => void
 }) {
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <GuardedSheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         showCloseButton={false}
         overlayClassName={floatingSheetOverlay}
@@ -194,6 +191,6 @@ export function CreateKeySheet({
           }}
         />
       </SheetContent>
-    </Sheet>
+    </GuardedSheet>
   )
 }

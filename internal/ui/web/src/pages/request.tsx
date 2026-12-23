@@ -85,7 +85,7 @@ function Tiles({ d }: { d: RequestDetail }) {
       <StatTile
         className={TILE}
         label="Tokens"
-        value={billed > 0 ? formatCount(billed).value : dash}
+        value={billed > 0 ? formatCount(billed) : dash}
         sub={billed > 0 ? split : reached ? 'no usage reported' : 'nothing was sent upstream'}
       />
       <StatTile

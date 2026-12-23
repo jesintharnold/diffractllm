@@ -2,12 +2,14 @@ import { ChevronRight, ChevronsUpDown, Loader2, Search, Tag, X } from 'lucide-re
 import { useDeferredValue, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { floatingSheetOverlay, floatingSheetWide } from '@/components/floating-sheet'
+import { GuardedSheet } from '@/components/guarded-sheet'
+import { useUnsavedChanges } from '@/components/unsaved-changes'
 import { Button } from '@/components/ui/button'
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
+import { SheetClose, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { useCatalogSummary } from '@/features/catalog/api'
 import {
   useBasePrices,
@@ -256,6 +258,7 @@ function OverrideForm({ editing, onDone }: { editing: Override | null; onDone: (
   const [toggled, setToggled] = useState<Record<string, boolean>>({})
   const [busy, setBusy] = useState<'save' | 'delete' | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  useUnsavedChanges([name, model, scope, provider, vk, prices, json])
   const locked = editing !== null // the update endpoint changes prices only
 
   const base = useBasePrices(model?.model_name ?? '', model?.model_type ?? '')
@@ -578,7 +581,7 @@ export function OverrideSheet({
   onOpenChange: (open: boolean) => void
 }) {
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <GuardedSheet open={open} onOpenChange={onOpenChange}>
       <SheetContent showCloseButton={false} overlayClassName={floatingSheetOverlay} className={floatingSheetWide}>
         <header className="flex items-center gap-3 border-b px-5 py-4">
           <span className="flex size-9 shrink-0 items-center justify-center rounded-md border border-primary/30 bg-primary/10 text-primary">
@@ -607,6 +610,6 @@ export function OverrideSheet({
           }}
         />
       </SheetContent>
-    </Sheet>
+    </GuardedSheet>
   )
 }

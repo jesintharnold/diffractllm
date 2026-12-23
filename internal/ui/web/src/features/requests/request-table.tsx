@@ -84,9 +84,9 @@ function Cell({ column, row, zone }: { column: ColumnKey; row: RequestLogRow; zo
       if (total === 0) return <span className="font-mono text-muted-foreground">—</span>
       return (
         <span className="flex flex-col gap-0.5">
-          <span className="font-mono">{text(formatCount(total))}</span>
+          <span className="font-mono">{formatCount(total)}</span>
           <span className="text-xs leading-4 text-muted-foreground">
-            {text(formatCount(row.input_tokens))} in · {text(formatCount(row.output_tokens))} out
+            {formatCount(row.input_tokens)} in · {formatCount(row.output_tokens)} out
           </span>
         </span>
       )

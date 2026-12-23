@@ -31,6 +31,7 @@ import { CreateKeySheet } from '@/features/keys/create-sheet'
 import { SecretSheet } from '@/features/keys/secret-sheet'
 import { expiryDue, expiryText } from '@/features/providers/attention'
 import { useClock } from '@/lib/clock'
+import { useTimezone } from '@/lib/timezone'
 import { cn } from '@/lib/utils'
 
 const PAGE = 10
@@ -41,7 +42,7 @@ function EnabledSwitch({ k }: { k: VirtualKey }) {
   const status = useSetKeyStatus()
   return (
     <Switch
-      checked={k.is_active}
+      checked={status.isPending ? status.variables.active : k.is_active}
       disabled={status.isPending}
       aria-label={`${k.is_active ? 'Disable' : 'Enable'} ${k.client_id}`}
       onCheckedChange={(active) => {
@@ -66,11 +67,12 @@ export default function VirtualKeysPage() {
   const [page, setPage] = useState(1)
   const [creating, setCreating] = useState(false)
   const [created, setCreated] = useState<CreatedKey | null>(null)
+  const { zone } = useTimezone()
   useClock(60_000) // keeps "in 3 days" and "2 min ago" current
 
   const keys = list.data?.virtual_keys ?? []
   const budgetById = new Map((budgets.data ?? []).map((b) => [b.id, b]))
-  const issues = list.data ? keyIssues(list.data) : []
+  const issues = list.data ? keyIssues(list.data, zone) : []
   const enabled = keys.filter((k) => k.is_active).length
 
   const pages = Math.max(1, Math.ceil(keys.length / PAGE))
@@ -219,12 +221,12 @@ export default function VirtualKeysPage() {
                         <TableCell
                           className={cn(
                             'px-1.5 font-mono',
-                            k.is_active && expiryDue(k.expires_at)
+                            k.is_active && expiryDue(k.expires_at, zone)
                               ? 'text-warning'
                               : 'text-muted-foreground',
                           )}
                         >
-                          {expiryText(k.expires_at)}
+                          {expiryText(k.expires_at, zone)}
                         </TableCell>
                         <TableCell className="px-1.5 font-mono text-muted-foreground">
                           {lastUsed(k)}
