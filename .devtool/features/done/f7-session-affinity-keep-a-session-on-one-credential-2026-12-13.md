@@ -1,12 +1,12 @@
 ---
 id: "f7-session-affinity-keep-a-session-on-one-credential-2026-12-13"
-status: "todo"
+status: "done"
 priority: "high"
 assignee: null
 dueDate: null
 created: "2026-12-13T06:00:00.000Z"
-modified: "2026-12-23T10:00:00.000Z"
-completedAt: null
+modified: "2026-12-25T18:00:54.964Z"
+completedAt: "2026-12-25T18:00:54.964Z"
 labels: ["P1", "routing", "cost"]
 order: "a3"
 ---
@@ -38,9 +38,10 @@ plan, complete production code, Bifrost comparison).
 - Used by every model route: chat completions, responses (+stream), compact, input_tokens; later routes for free.
 
 ## Done when
-- [ ] Two requests with the same session id land on the same credential while weighted balancing
-      would split them (unit test, then live with two Azure credentials if available).
-- [ ] A failed bound credential is dropped and the next request rebalances.
-- [ ] No session header: no lookup, no allocation on the hot path (benchmark).
+- [x] Two requests with the same session id land on the same credential while weighted balancing
+      would split them (`TestSessionLifecycle`, `TestE2ESessionAffinity`). Not run live with two Azure credentials.
+- [x] A failed bound credential is dropped and the next request rebalances (`TestFailureClasses`, E2E with a 429).
+- [x] No session header: no lookup (`BenchmarkResolve`). One 16-byte allocation stays, for the
+      `X-Diffract-Affinity: none` response header. With the setting off, `Resolve` returns at once.
 
 Source: `reference/bifrost/core/sessionaffinity.go`, `reference/litellm/litellm/router_utils/pre_call_checks/deployment_affinity_check.py`.

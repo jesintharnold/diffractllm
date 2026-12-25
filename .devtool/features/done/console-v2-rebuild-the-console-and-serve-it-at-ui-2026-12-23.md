@@ -1,19 +1,19 @@
 ---
 id: "console-v2-rebuild-the-console-and-serve-it-at-ui-2026-12-23"
-status: "in-progress"
+status: "done"
 priority: "high"
 assignee: null
 dueDate: null
 created: "2026-12-23T17:30:00.000Z"
-modified: "2026-12-24T11:40:42.274Z"
-completedAt: null
+modified: "2026-12-25T18:00:54.964Z"
+completedAt: "2026-12-25T18:00:54.964Z"
 labels: ["console", "ui", "design-v2"]
 order: "aK"
 ---
 
 # Console v2: rebuild the console and serve it at /ui
 
-**Status:** plan approved (2026-12-24). Phases 1 and 2 are committed. Phase 3 and the layouts 1.x to 10.x are coded and wait for review, except the parts that need new API data.
+**Status:** done (2026-12-25). Phases 1 to 6 are committed (`45779fc`). What is left moved to `console-v2-follow-up-gateway-settings-data-and-the-2026-12-25.md`.
 **Plan:** `reference/documentation/console-v2-plan.md` (version 2).
 **Design:** `ui/design/diffractllm-console-v2.pen`.
 
@@ -41,15 +41,13 @@ order: "aK"
 - [x] Layouts 8.1 and 8.2: request list and request detail (simple path, waterfall, zoom).
 - [x] Layout 8.3 (one session), the session card and the pod in 8.2. Plan: `reference/documentation/sessions-and-provider-settings-plan.md`.
 - [x] Provider settings: back to the gateway defaults, and 0 retries.
-- [ ] Gateway settings (10.x): server limits, shutdown, security, connections and build facts. They need new API data.
 - [x] Phase 4: Catalog, Pricing, API keys, Virtual keys, Budgets.
 - [x] Phase 5: Overview, Requests, request detail, session view.
 - [x] Phase 6: Governance, Observability and Gateway settings.
-- [ ] Phase 7: 375, 768, 1280 and 1440 px, all modes, keyboard, axe with no serious violations, size limits met.
 - [x] Console rules in `AGENTS.md` updated (radius, charts, font); L12 and L18 closed.
-- [ ] L13 closed.
 
 ## Not in this story
+- The rest of the Gateway page, phase 7 and lead L13: see `console-v2-follow-up-gateway-settings-data-and-the-2026-12-25.md`.
 - Login, access control, `Idempotency-Key` and `If-Match` for `/v1/admin`: see `admin-api-login-safe-retries-and-lost-update-prote-2026-12-24.md`.
 
 Source: audit of `internal/ui` and design v2, 2026-12-23.
