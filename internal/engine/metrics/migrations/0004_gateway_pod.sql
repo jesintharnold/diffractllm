@@ -1,0 +1,1 @@
+ALTER TABLE events ADD COLUMN gateway_pod VARCHAR;

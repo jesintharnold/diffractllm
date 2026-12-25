@@ -69,7 +69,7 @@ func (ds *DiffractLLMServer) logRequest(rctx *reqctx.DiffractLLMContext) {
 	if rctx.StreamChunks > 0 || rctx.StreamAborted {
 		fields = append(fields,
 			zap.Int32("stream_chunks", rctx.StreamChunks),
-			zap.String("finish_reason", string(rctx.StreamFinishReason)),
+			zap.String("finish_reason", string(rctx.FinishReason)),
 			zap.Bool("stream_aborted", rctx.StreamAborted))
 	}
 	if u := rctx.Usage; u != nil {

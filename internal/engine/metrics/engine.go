@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"context"
+	"os"
 
 	"go.uber.org/zap"
 
@@ -17,6 +18,7 @@ type MetricsEngine struct {
 	workers  *worker.Group
 	logger   *zap.Logger
 	config   *config.MetricsEngineConfig
+	pod      string // the host name, which in Kubernetes is the pod name
 	retry    []*MetricEvent
 	attempts int
 	lost     int64
@@ -24,11 +26,13 @@ type MetricsEngine struct {
 
 func NewMetricsEngine(store OLAPStore, cfg *config.MetricsEngineConfig) *MetricsEngine {
 	log := logging.For("metrics")
+	pod, _ := os.Hostname() // without one the column stays empty
 	return &MetricsEngine{
 		store:  store,
 		buffer: NewMetricEventBuffer(cfg.BufferCapacity),
 		logger: log,
 		config: cfg,
+		pod:    pod,
 	}
 }
 
@@ -80,6 +84,7 @@ func (m *MetricsEngine) AddMetricEvent(rctx *reqctx.DiffractLLMContext) {
 	}
 	e := acquireMetricEvent()
 	e.fill(rctx)
+	e.GatewayPod = m.pod
 	m.capturePayload(e, rctx)
 	n, ok := m.buffer.Append(e)
 	if !ok {

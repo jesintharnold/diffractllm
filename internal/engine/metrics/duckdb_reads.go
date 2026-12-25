@@ -17,8 +17,10 @@ import (
 )
 
 const (
-	isError     = `outcome_result NOT IN ('ok', 'client_abort')`
-	isCancelled = `outcome_result = 'client_abort'`
+	isError       = `outcome_result NOT IN ('ok', 'client_abort')`
+	isClientError = isError + ` AND outcome_http_status BETWEEN 400 AND 499`
+	isServerError = isError + ` AND outcome_http_status NOT BETWEEN 400 AND 499`
+	isCancelled   = `outcome_result = 'client_abort'`
 )
 
 func usd(nano int64) float64 { return float64(nano) / 1e9 }
@@ -26,7 +28,8 @@ func ms(us int64) float64    { return float64(us) / 1e3 }
 
 func (ds *DuckDBStore) GetOverviewTiles(ctx context.Context, from, to time.Time) (*OverviewTiles, error) {
 	q := `SELECT count(*),
-		count(*) FILTER (` + isError + `),
+		count(*) FILTER (` + isClientError + `),
+		count(*) FILTER (` + isServerError + `),
 		count(*) FILTER (` + isCancelled + `),
 		quantile_cont(timing_total_us, 0.95) FILTER (routing_credential_id IS NOT NULL),
 		quantile_cont(timing_total_us, 0.99) FILTER (routing_credential_id IS NOT NULL),
@@ -38,9 +41,10 @@ func (ds *DuckDBStore) GetOverviewTiles(ctx context.Context, from, to time.Time)
 	var p95, p99 sql.NullFloat64
 	var nano int64
 	if err := ds.db.QueryRowContext(ctx, q, from, to).Scan(
-		&t.Requests, &t.Errors, &t.Cancelled, &p95, &p99, &t.TotalTokens, &nano); err != nil {
+		&t.Requests, &t.ClientErrors, &t.ServerErrors, &t.Cancelled, &p95, &p99, &t.TotalTokens, &nano); err != nil {
 		return nil, fmt.Errorf("overview tiles: %w", err)
 	}
+	t.Errors = t.ClientErrors + t.ServerErrors
 	if t.Requests > 0 {
 		t.ErrorRate = float64(t.Errors) / float64(t.Requests)
 	}
@@ -51,17 +55,23 @@ func (ds *DuckDBStore) GetOverviewTiles(ctx context.Context, from, to time.Time)
 }
 
 func (ds *DuckDBStore) GetRequestSummaryByTime(ctx context.Context, from, to time.Time, bucket time.Duration, loc *time.Location) (*TimeSummary, error) {
-	q := `SELECT (epoch_us(started_at) - $1) // $2 AS idx, coalesce(llm_provider, ''),
+	// One scan counts every bar three times: by status, by provider and by model.
+	q := `WITH e AS (
+		SELECT (epoch_us(started_at) - $1) // $2 AS idx, outcome_result, outcome_http_status AS status,
+			coalesce(llm_provider, '') AS provider, coalesce(llm_model, '') AS model
+		FROM events WHERE started_at >= $3 AND started_at < $4)
+	SELECT idx, grouping(provider), grouping(model), coalesce(status, 0), coalesce(provider, ''), coalesce(model, ''),
 		count(*) FILTER (outcome_result = 'ok'),
 		count(*) FILTER (` + isError + `),
 		count(*) FILTER (` + isCancelled + `)
-	FROM events WHERE started_at >= $3 AND started_at < $4
-	GROUP BY ALL ORDER BY idx, 2`
+	FROM e GROUP BY GROUPING SETS ((idx, status), (idx, provider), (idx, model))
+	ORDER BY idx, 4, 5, 6`
 
 	start, n := bucketStartIn(from, to, bucket, loc)
 	s := &TimeSummary{From: from, To: to, BucketSeconds: bucket.Seconds(), Points: make([]TimePoint, n)}
 	for i := range s.Points {
-		s.Points[i] = TimePoint{T: start.Add(time.Duration(i) * bucket), Providers: []ProviderCount{}}
+		s.Points[i] = TimePoint{T: start.Add(time.Duration(i) * bucket),
+			Statuses: []StatusCount{}, Providers: []ProviderCount{}, Models: []ModelCount{}}
 	}
 
 	rows, err := ds.db.QueryContext(ctx, q, start.UnixMicro(), bucket.Microseconds(), from, to)
@@ -71,15 +81,27 @@ func (ds *DuckDBStore) GetRequestSummaryByTime(ctx context.Context, from, to tim
 	defer rows.Close()
 	for rows.Next() {
 		var idx, ok, errs, cancelled int64
-		var provider string
-		if err := rows.Scan(&idx, &provider, &ok, &errs, &cancelled); err != nil {
+		var notProvider, notModel, status int
+		var provider, model string
+		if err := rows.Scan(&idx, &notProvider, &notModel, &status, &provider, &model, &ok, &errs, &cancelled); err != nil {
 			return nil, fmt.Errorf("request summary: %w", err)
 		}
 		p := &s.Points[idx]
-		p.Errors += errs
-		p.Cancelled += cancelled
-		if ok > 0 && provider != "" {
-			p.Providers = append(p.Providers, ProviderCount{Provider: provider, Success: ok})
+		switch {
+		case notProvider == 0:
+			if provider != "" {
+				p.Providers = append(p.Providers, ProviderCount{provider, ok, errs, cancelled})
+			}
+		case notModel == 0:
+			if model != "" {
+				p.Models = append(p.Models, ModelCount{model, ok, errs, cancelled})
+			}
+		default:
+			p.Errors += errs
+			p.Cancelled += cancelled
+			if ok+errs > 0 {
+				p.Statuses = append(p.Statuses, StatusCount{status, ok + errs})
+			}
 		}
 	}
 	return s, rows.Err()
@@ -98,6 +120,10 @@ func (f RequestFilter) where(from, to time.Time) (string, []any) {
 		clauses = append(clauses, "outcome_result = 'ok'")
 	case StatusError:
 		clauses = append(clauses, isError)
+	case StatusClientError:
+		clauses = append(clauses, isClientError)
+	case StatusServerError:
+		clauses = append(clauses, isServerError)
 	case StatusCancelled:
 		clauses = append(clauses, isCancelled)
 	}
@@ -116,15 +142,28 @@ func (f RequestFilter) where(from, to time.Time) (string, []any) {
 			OR contains(lower(coalesce(governance_client_id, '')), `+needle+`)
 			OR contains(lower(coalesce(llm_requested_model, '')), `+needle+`) OR contains(lower(coalesce(llm_model, '')), `+needle+`))`)
 	}
+	if f.Session != "" {
+		// Two virtual keys can send the same session id, so the session is named by one of its requests.
+		id := arg(f.Session)
+		clauses = append(clauses, "routing_session_id = (SELECT routing_session_id FROM events WHERE id = "+id+")",
+			"coalesce(governance_virtual_key_id, '') = (SELECT coalesce(governance_virtual_key_id, '') FROM events WHERE id = "+id+")")
+	}
 	return strings.Join(clauses, " AND "), args
 }
 
 func (ds *DuckDBStore) GetRequestLogsByTime(ctx context.Context, from, to time.Time, offset, limit int, filter RequestFilter) (*RequestLogPage, error) {
 	where, args := filter.where(from, to)
+	page := &RequestLogPage{Rows: make([]RequestLogRow, 0, limit)}
+	// Counted on its own: count(*) OVER () would read every column of every match to return one page.
+	if err := ds.db.QueryRowContext(ctx, "SELECT count(*) FROM events WHERE "+where, args...).Scan(&page.Total); err != nil {
+		return nil, fmt.Errorf("request logs: %w", err)
+	}
 	args = append(args, limit, offset)
 	q := `SELECT id, coalesce(request_id, ''), started_at, coalesce(request_kind, ''), coalesce(llm_provider, ''),
 		coalesce(llm_model, llm_requested_model, ''), timing_total_us, coalesce(usage_input_tokens, 0), coalesce(usage_output_tokens, 0), cost_nano_usd,
-		outcome_http_status, outcome_result, coalesce(governance_client_id, ''), count(*) OVER ()
+		outcome_http_status, outcome_result, coalesce(governance_client_id, ''), coalesce(usage_cached_input_tokens, 0),
+		coalesce(routing_credential_name, ''), coalesce(gateway_pod, ''), coalesce(routing_session_id, ''),
+		coalesce(routing_affinity, ''), coalesce(routing_affinity_reason, '')
 	FROM events WHERE ` + where + fmt.Sprintf(`
 	ORDER BY started_at DESC, id DESC LIMIT $%d OFFSET $%d`, len(args)-1, len(args))
 
@@ -134,12 +173,12 @@ func (ds *DuckDBStore) GetRequestLogsByTime(ctx context.Context, from, to time.T
 	}
 	defer rows.Close()
 
-	page := &RequestLogPage{Rows: make([]RequestLogRow, 0, limit)}
 	for rows.Next() {
 		var r RequestLogRow
 		var latencyUS, nano int64
 		if err := rows.Scan(&r.ID, &r.RequestID, &r.StartedAt, &r.RequestKind, &r.Provider, &r.Model, &latencyUS, &r.InputTokens,
-			&r.OutputTokens, &nano, &r.HTTPStatus, &r.Result, &r.ClientID, &page.Total); err != nil {
+			&r.OutputTokens, &nano, &r.HTTPStatus, &r.Result, &r.ClientID, &r.CachedTokens,
+			&r.Credential, &r.Pod, &r.SessionID, &r.Affinity, &r.AffinityReason); err != nil {
 			return nil, fmt.Errorf("request logs: %w", err)
 		}
 		r.StartedAt = r.StartedAt.UTC()
@@ -237,11 +276,14 @@ func (ds *DuckDBStore) GetRequestDetailByID(ctx context.Context, id string) (*Re
 		coalesce(outcome_upstream_http_status, 0), coalesce(routing_attempts, 0),
 		cost_nano_usd, coalesce(timing_stages::VARCHAR, ''), coalesce(llm_pricing::VARCHAR, ''),
 		coalesce(usage_detail::VARCHAR, ''), coalesce(headers::VARCHAR, ''), payload_state,
-		coalesce(llm_tool_calls::VARCHAR, '')
+		coalesce(llm_tool_calls::VARCHAR, ''), coalesce(gateway_pod, ''),
+		coalesce(routing_session_id, ''), coalesce(routing_affinity, ''), coalesce(routing_affinity_source, ''),
+		coalesce(routing_affinity_reason, '')
 	FROM events WHERE id = $1`
 
 	var d RequestDetail
 	var e DetailError
+	var s DetailSession
 	var latencyUS, ttfbUS, ttftUS, nano int64
 	var stages, pricing, usage, headers, toolCalls string
 	err := ds.db.QueryRowContext(ctx, q, id).Scan(
@@ -255,7 +297,8 @@ func (ds *DuckDBStore) GetRequestDetailByID(ctx context.Context, id string) (*Re
 		&d.Context.VirtualKeyID, &d.Context.ClientID, &d.Context.BudgetID,
 		&d.Context.Credential, &d.Context.RoutingMode,
 		&d.Upstream.HTTPStatus, &d.Upstream.Attempts,
-		&nano, &stages, &pricing, &usage, &headers, &d.PayloadState, &toolCalls)
+		&nano, &stages, &pricing, &usage, &headers, &d.PayloadState, &toolCalls, &d.Pod,
+		&s.ID, &s.Affinity, &s.Source, &s.Reason)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -271,6 +314,9 @@ func (ds *DuckDBStore) GetRequestDetailByID(ctx context.Context, id string) (*Re
 	d.Cost.TotalUSD = usd(nano)
 	if e != (DetailError{}) {
 		d.Error = &e
+	}
+	if s.ID != "" {
+		d.Session = &s
 	}
 	if headers != "" {
 		if err := sonic.UnmarshalString(headers, &d.Upstream.Headers); err != nil {

@@ -65,7 +65,7 @@ export function TimeRangePicker({
       <PopoverTrigger asChild>
         <Button
           variant="outline"
-          className="w-full justify-start gap-2 px-3 font-medium data-[state=open]:border-primary sm:w-auto"
+          className="w-full min-w-0 shrink justify-start gap-2 px-3 font-medium data-[state=open]:border-primary sm:w-auto"
         >
           <CalendarIcon className="text-muted-foreground" aria-hidden />
           <span className="truncate">{label}</span>

@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery, type QueryKey } from '@tanstack/react-query'
 import { API } from '@/app/endpoints'
-import { apiGet, apiSend } from '@/lib/api'
+import { apiDelete, apiGet, apiSend } from '@/lib/api'
 import { windowParams, type RangeWindow } from '@/lib/time-range'
 import { useWrite } from '@/lib/use-write'
 
@@ -24,10 +24,11 @@ export interface BudgetInput {
   budget_limit: number
   budget_duration: string
   enforce: boolean
+  last_budget_refresh_at?: string // when the first window started; now, when left out
 }
 
 // An update sends only what changed. The name is fixed once created.
-export type BudgetPatch = Partial<Omit<BudgetInput, 'name'>>
+export type BudgetPatch = Partial<Omit<BudgetInput, 'name' | 'last_budget_refresh_at'>>
 
 // GET /v1/admin/metrics/budgets/:id. Spend per bucket, plus each bucket split by provider and model
 // (sparse: a quiet bucket has no rows) so one response serves the chart and the breakdown.
@@ -108,31 +109,6 @@ export const useUpdateBudget = () =>
     REFRESH,
   )
 
+// It does not wait: the page of the budget is left at once.
 export const useDeleteBudget = () =>
-  useWrite((id: string) => apiSend<undefined>('DELETE', API.admin.budget(id)), REFRESH)
-
-export const nanoToUSD = (nano: number) => nano / 1e9
-
-const DAY_MS = 86_400_000
-const UNIT_MS: Record<string, number> = {
-  d: DAY_MS,
-  w: 7 * DAY_MS,
-  m: 30 * DAY_MS,
-  y: 365 * DAY_MS,
-}
-
-// Mirrors core.ParseDuration: "1d", "2w", "1m" (30 days), "1y", or a plain "720h".
-export function budgetPeriodMs(duration: string): number | null {
-  const match = /^(\d+)([dwmyh])$/i.exec(duration.trim())
-  if (!match) return null
-  const count = Number(match[1])
-  const unit = (match[2] ?? '').toLowerCase()
-  return unit === 'h' ? count * 3_600_000 : count * (UNIT_MS[unit] ?? 0) || null
-}
-
-// The next reset: last refresh plus one period. Null when the duration cannot be read.
-export function nextReset(budget: Budget): Date | null {
-  const period = budgetPeriodMs(budget.budget_duration)
-  const last = new Date(budget.last_budget_refresh_at).getTime()
-  return period && !Number.isNaN(last) ? new Date(last + period) : null
-}
+  useWrite((id: string) => apiDelete(API.admin.budget(id)), REFRESH, { wait: false })

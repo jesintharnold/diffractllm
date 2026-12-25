@@ -8,7 +8,7 @@ export default function NotFoundPage() {
       <PageHeader title="Page not found" />
       <PageBody className="block text-sm text-muted-foreground">
         Nothing lives at this address.{' '}
-        <Link to="/" viewTransition className="text-primary underline-offset-4 hover:underline">
+        <Link to="/" className="text-primary underline underline-offset-4">
           Back to Overview
         </Link>
       </PageBody>

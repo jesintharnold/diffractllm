@@ -1,7 +1,9 @@
 import { useBudgets } from '@/features/budgets/api'
 import { useKeyList } from '@/features/keys/api'
 import type { RequestDetail } from '@/features/requests/api'
-import { shortId } from '@/features/requests/detail/format'
+
+// A long id keeps its start: dk-8fa2c41e…
+const shortId = (id: string) => (id.length > 12 ? `${id.slice(0, 12)}…` : id)
 
 export interface Named {
   label: string

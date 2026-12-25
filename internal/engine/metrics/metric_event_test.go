@@ -36,6 +36,20 @@ func TestStagesAreBackToBackAndSkipUnreachedSteps(t *testing.T) {
 	}
 }
 
+// A stage that is quicker than one step of the clock still ran.
+func TestAStageBelowTheClockStepIsKept(t *testing.T) {
+	rc := okContext()
+	rc.StartedAt = time.Now().Add(time.Hour) // the clock has not moved yet
+	for s := reqctx.StageAuth; s <= reqctx.StageUpstream; s++ {
+		rc.Mark(s)
+	}
+
+	got := stages(rc.Marks, time.Second)
+	require.Len(t, got, 7)
+	assert.Equal(t, EventStage{Name: "auth"}, got[0])
+	assert.Equal(t, "routing", got[4].Name)
+}
+
 func TestRejectedAtAuthHasOnlyTheAuthStage(t *testing.T) {
 	assert.Nil(t, stages([reqctx.NumStages]time.Duration{}, time.Millisecond)) // auth failed: nothing marked
 

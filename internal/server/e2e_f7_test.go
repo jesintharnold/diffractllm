@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -172,22 +173,62 @@ func TestE2ESessionAffinity(t *testing.T) {
 		outcome(t, "new", h)
 	})
 
+	var eventID string // the last request of the session that moved
 	t.Run("DuckDB holds the outcome of each request", func(t *testing.T) {
 		require.NoError(t, engine.Shutdown(context.Background()))
 		db, err := sql.Open("duckdb", dsn)
 		require.NoError(t, err)
 		defer db.Close()
-		rows, err := db.Query(`SELECT routing_affinity, routing_affinity_source, coalesce(routing_affinity_reason, '')
+		rows, err := db.Query(`SELECT id, routing_affinity, routing_affinity_source, coalesce(routing_affinity_reason, '')
 			FROM events WHERE routing_session_id = 's-429' ORDER BY started_at`)
 		require.NoError(t, err)
 		defer rows.Close()
 		var got []string
 		for rows.Next() {
 			var a, s, r string
-			require.NoError(t, rows.Scan(&a, &s, &r))
+			require.NoError(t, rows.Scan(&eventID, &a, &s, &r))
 			got = append(got, a+"|"+s+"|"+r)
 		}
 		require.NoError(t, rows.Err())
 		assert.Equal(t, []string{"new|X-Session-Id|", "hit|X-Session-Id|", "rebound|X-Session-Id|upstream_failure", "hit|X-Session-Id|"}, got)
+	})
+
+	t.Run("the console reads the move and the pod", func(t *testing.T) {
+		stored := metrics.NewDuckDBStore(context.Background())
+		require.NoError(t, stored.Init(dsn, context.Background()))
+		t.Cleanup(func() { _ = stored.Close() })
+		gw.ds.SetMetrics(metrics.NewMetricsEngine(stored, &config.MetricsEngineConfig{
+			BufferCapacity: 10, QueryTimeout: 5 * time.Second, MaxPage: 200, MaxWindow: 24 * time.Hour,
+		}))
+		h, err := gw.ds.routeHandlers()
+		require.NoError(t, err)
+		pod, err := os.Hostname()
+		require.NoError(t, err)
+
+		code, detail := get(t, h, "/v1/admin/metrics/requests/"+eventID)
+		require.Equal(t, http.StatusOK, code)
+		assert.Equal(t, pod, detail["pod"])
+		session := detail["session"].(map[string]any)
+		assert.Equal(t, []any{"s-429", "hit", "X-Session-Id"}, []any{session["id"], session["affinity"], session["source"]})
+
+		now := time.Now().UTC()
+		code, page := get(t, h, "/v1/admin/metrics/requests?session="+eventID+
+			"&from="+now.Add(-time.Hour).Format(time.RFC3339)+"&to="+now.Add(time.Minute).Format(time.RFC3339))
+		require.Equal(t, http.StatusOK, code)
+		require.Equal(t, 4.0, page["total"])
+		var moves, failed int
+		credentials := map[any]bool{}
+		for _, r := range page["rows"].([]any) {
+			row := r.(map[string]any)
+			assert.Equal(t, pod, row["pod"])
+			credentials[row["credential"]] = true
+			if row["affinity"] == "rebound" {
+				moves++
+			}
+			if row["http_status"] != 200.0 {
+				failed++
+			}
+		}
+		assert.Equal(t, []int{1, 1, 2}, []int{moves, failed, len(credentials)})
 	})
 }

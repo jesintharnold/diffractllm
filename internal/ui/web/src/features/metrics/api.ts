@@ -1,12 +1,14 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { API } from '@/app/endpoints'
 import { apiGet } from '@/lib/api'
-import { MAX_RANGE_MS, MIN_RANGE_MS, windowParams, type RangeWindow } from '@/lib/time-range'
+import { MAX_RANGE_MS, windowParams, type RangeWindow } from '@/lib/time-range'
 
 // GET /v1/admin/metrics/stats. Money arrives in USD, latency in ms (log-engine.md §3).
 export interface OverviewTiles {
   requests: number
   errors: number
+  client_errors: number // failed with a 4xx status
+  server_errors: number // every other failure
   cancelled: number
   error_rate: number
   p95_latency_ms: number
@@ -43,6 +45,9 @@ export function useHasTraffic() {
   })
 }
 
+// What session affinity did for a request. The server writes these words, see reqctx/affinity.go.
+export type Affinity = 'none' | 'new' | 'hit' | 'rebound' | 'pinned' | 'skipped'
+
 // GET /v1/admin/metrics/requests: one row per request, newest first. `provider` is empty for
 // requests rejected before routing; `result` tells a cancelled request (client_abort) from a 200.
 export interface RequestLogRow {
@@ -59,35 +64,22 @@ export interface RequestLogRow {
   http_status: number
   result: string
   client_id: string
-}
-
-// Recent requests are a live view, not part of the page window: always the last RECENT_MINUTES,
-// refreshed every RECENT_POLL_MS while the tab is visible (Bifrost's logs page does the same).
-export const RECENT_KEY = ['metrics', 'recent'] as const
-const RECENT_MINUTES = 10
-const RECENT_POLL_MS = 10_000
-
-export function useRecentRequests(limit = 10) {
-  return useQuery({
-    queryKey: [...RECENT_KEY, limit],
-    queryFn: async ({ signal }) => {
-      // The backend takes windows of an hour or more: ask for the last hour, keep the last 10 minutes.
-      const to = new Date()
-      const params = windowParams({ from: new Date(to.getTime() - MIN_RANGE_MS), to })
-      const page = await apiGet<{ total: number; rows: RequestLogRow[] }>(
-        API.admin.metrics.requests,
-        { ...params, limit },
-        signal,
-      )
-      const cutoff = to.getTime() - RECENT_MINUTES * 60_000
-      return page.rows.filter((r) => new Date(r.started_at).getTime() >= cutoff)
-    },
-    refetchInterval: RECENT_POLL_MS,
-  })
+  cached_input_tokens: number
+  credential?: string
+  pod?: string
+  session_id?: string
+  affinity?: Affinity
+  affinity_reason?: string
 }
 
 // GET /v1/admin/metrics/requests/summary. The server picks the bucket from the range
 // (Bifrost's table) and aligns bars to clock boundaries; empty buckets come back as zeros.
+interface Outcomes {
+  success: number
+  errors: number
+  cancelled: number
+}
+
 export interface RequestSummary {
   from: string
   to: string
@@ -96,7 +88,9 @@ export interface RequestSummary {
     t: string
     errors: number
     cancelled: number
-    providers: { provider: string; success: number }[]
+    statuses: { status: number; count: number }[] // without the cancelled requests
+    providers: ({ provider: string } & Outcomes)[]
+    models: ({ model: string } & Outcomes)[]
   }[]
 }
 

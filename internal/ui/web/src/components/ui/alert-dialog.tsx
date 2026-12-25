@@ -16,7 +16,7 @@ function AlertDialogContent({
       <AlertDialogPrimitive.Overlay className="fixed inset-0 z-50 bg-scrim-soft duration-100 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0" />
       <AlertDialogPrimitive.Content
         className={cn(
-          'fixed top-1/2 left-1/2 z-50 flex w-[calc(100vw-2rem)] max-w-105 -translate-x-1/2 -translate-y-1/2 flex-col gap-3.5 rounded-xl border bg-popover p-5 text-popover-foreground shadow-lg duration-150 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
+          'fixed top-1/2 left-1/2 z-50 flex w-[calc(100vw-2rem)] max-w-115 -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-2xl border border-tag-edge bg-popover p-5 text-popover-foreground shadow-overlay duration-150 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-98 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-98',
           className,
         )}
         {...props}
@@ -32,7 +32,10 @@ function AlertDialogTitle({
   ...props
 }: ComponentProps<typeof AlertDialogPrimitive.Title>) {
   return (
-    <AlertDialogPrimitive.Title className={cn('text-[15px] font-semibold', className)} {...props} />
+    <AlertDialogPrimitive.Title
+      className={cn('text-base font-semibold wrap-anywhere', className)}
+      {...props}
+    />
   )
 }
 
@@ -42,7 +45,7 @@ function AlertDialogDescription({
 }: ComponentProps<typeof AlertDialogPrimitive.Description>) {
   return (
     <AlertDialogPrimitive.Description
-      className={cn('text-xs leading-relaxed text-muted-foreground', className)}
+      className={cn('text-sm text-muted-foreground', className)}
       {...props}
     />
   )
@@ -59,20 +62,8 @@ function AlertDialogCancel({
   )
 }
 
-function AlertDialogAction({
-  children,
-  ...props
-}: ComponentProps<typeof AlertDialogPrimitive.Action>) {
-  return (
-    <AlertDialogPrimitive.Action asChild {...props}>
-      <Button variant="destructive">{children}</Button>
-    </AlertDialogPrimitive.Action>
-  )
-}
-
 export {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,

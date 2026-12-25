@@ -205,6 +205,7 @@ func (ds *DiffractLLMServer) responses(
 			if cerr == nil {
 				rctx.ToolInvocations = kinds.ToolInvocationsFromItems(created.ID, created.Output)
 				rctx.Usage = created.Usage
+				rctx.FinishReason = kinds.FinishReason(created.Status)
 				rctx.Usage.AddToolUsage(created.ToolUsage, rctx.ToolInvocations, req.Tools)
 				created.Raw = setResponseIDs(created.Raw, "", ds.sealResponseID(rctx, cred, created.ID), previousID)
 			}
@@ -279,7 +280,7 @@ func (ds *DiffractLLMServer) responses(
 			}
 			// A terminal or error event ends the stream; usage comes only with the terminal event.
 			if ev.Type.IsTerminal() && ev.Response != nil {
-				rctx.StreamFinishReason = kinds.FinishReason(ev.Response.Status)
+				rctx.FinishReason = kinds.FinishReason(ev.Response.Status)
 				rctx.Usage.AddToolUsage(ev.Response.ToolUsage, rctx.ToolInvocations, req.Tools)
 			}
 			if ev.Error != nil {

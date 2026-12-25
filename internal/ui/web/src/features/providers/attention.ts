@@ -1,57 +1,65 @@
 import type { Credential } from '@/features/providers/api'
-import { expiresIn, expiryStamp } from '@/features/providers/expiry'
+import { expiresIn, expiryDue } from '@/lib/expiry'
 import { providerLabel } from '@/lib/provider-colors'
-import { calendarDaysBetween, formatInZone } from '@/lib/timezone'
+import { formatInZone } from '@/lib/timezone'
 
-export const EXPIRY_WARNING_DAYS = 7
+export const isLive = (c: Credential, now = new Date()) =>
+  c.enabled && (!c.expires_at || new Date(c.expires_at) > now)
 
-export interface Issue {
-  kind: 'expired' | 'expiring' | 'disabled'
+export const servesAll = (c: Credential) =>
+  c.allowed_models.length === 0 || c.allowed_models.includes('*')
+
+// Whether a credential can take requests for a model. A mapped Azure credential serves its mapping.
+export function serves(c: Credential, model: string, now = new Date()): boolean {
+  const mapped = Object.keys(c.aliases ?? {})
+  return (
+    isLive(c, now) &&
+    !c.blocked_models?.includes(model) &&
+    (servesAll(c) || c.allowed_models.includes(model)) &&
+    (mapped.length === 0 || mapped.includes(model))
+  )
+}
+
+export const secretWord = (c: Credential) =>
+  c.settings?.azure?.auth_mode === 'azure_service_principal' ? 'secret' : 'API key'
+
+export interface CredentialIssue {
+  id: string
+  provider: string
   title: string
   detail: string
 }
 
-// Why a credential needs someone to act, or null. Expiry beats disabled: it stops routing either way.
-export function issueOf(c: Credential, zone: string, now = new Date()): Issue | null {
-  if (c.expires_at) {
+// The credentials whose secret has expired or soon will. One that is turned off is someone's choice,
+// so it is left out.
+export function credentialIssues(all: Credential[], zone: string, now = new Date()) {
+  return all.flatMap((c): CredentialIssue[] => {
+    if (!c.enabled || !c.expires_at || !expiryDue(c.expires_at, zone, now)) return []
     const at = new Date(c.expires_at)
-    if (at <= now) {
-      return {
-        kind: 'expired',
-        title: `${c.name} has expired`,
-        detail: `Expired ${expiryStamp(at, zone, now)}. Routing no longer uses it.`,
-      }
-    }
-    if (calendarDaysBetween(now, at, zone) <= EXPIRY_WARNING_DAYS) {
-      return {
-        kind: 'expiring',
-        title: `${c.name} expires ${expiresIn(at, zone, now)}`,
-        detail: `${expiryStamp(at, zone, now)}. Rotate it before then or ${providerLabel(c.provider)} traffic runs on the remaining credentials.`,
-      }
-    }
-  }
-  if (!c.enabled) {
-    return {
-      kind: 'disabled',
-      title: `${c.name} is disabled`,
-      detail: 'Routing skips it until it is turned back on.',
-    }
-  }
-  return null
+    const provider = providerLabel(c.provider)
+    const day = formatInZone(at, zone, 'MMM d')
+    const others = all.filter((o) => o.id !== c.id && o.provider === c.provider && isLive(o, now))
+    const rest =
+      others.length === 0
+        ? `no credential serves ${provider}`
+        : others.length === 1
+          ? `only ${others[0]?.name ?? ''} serves ${provider}`
+          : `${String(others.length)} other credentials serve ${provider}`
+    const issue = { id: c.id, provider: c.provider }
+    return at <= now
+      ? [
+          {
+            ...issue,
+            title: `${c.name} has expired`,
+            detail: `Replace the ${secretWord(c)}. It stopped on ${day}: now ${rest}.`,
+          },
+        ]
+      : [
+          {
+            ...issue,
+            title: `${c.name} expires ${expiresIn(at, zone, now)}`,
+            detail: `Replace the ${secretWord(c)} before ${day}. After that, ${rest}.`,
+          },
+        ]
+  })
 }
-
-// "Oct 10 · in 3 days" or "Oct 7 · in 5 h 12 m", or a dash when nothing expires.
-// Shared with the virtual keys screens.
-export function expiryText(expiresAt: string | undefined, zone: string, now = new Date()): string {
-  if (!expiresAt) return '—'
-  const at = new Date(expiresAt)
-  return `${formatInZone(at, zone, 'MMM d')} · ${expiresIn(at, zone, now)}`
-}
-
-// Within the warning window or already past: the list shows it in the warning colour.
-export function expiryDue(expiresAt: string | undefined, zone: string, now = new Date()): boolean {
-  return !!expiresAt && calendarDaysBetween(now, new Date(expiresAt), zone) <= EXPIRY_WARNING_DAYS
-}
-
-export const isLive = (c: Credential, now = new Date()) =>
-  c.enabled && (!c.expires_at || new Date(c.expires_at) > now)

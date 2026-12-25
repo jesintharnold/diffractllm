@@ -1,19 +1,17 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
-/* Latin only, the weights the design uses; nothing is fetched from a CDN. */
-@import '@fontsource/ibm-plex-sans/latin-400.css';
-@import '@fontsource/ibm-plex-sans/latin-500.css';
-@import '@fontsource/ibm-plex-sans/latin-600.css';
-@import '@fontsource/ibm-plex-sans/latin-700.css'; /* wordmark "LLM" */
-@import '@fontsource/ibm-plex-mono/latin-400.css';
-@import '@fontsource/ibm-plex-mono/latin-500.css';
-@import '@fontsource/ibm-plex-mono/latin-600.css';
+/* Geist and Geist Mono (SIL OFL), served by the gateway. One variable file holds every weight we use:
+   400 text, 500 names and buttons, 600 titles and totals. */
+@import '@fontsource-variable/geist/wght.css';
+@import '@fontsource-variable/geist-mono/wght.css';
+@import 'sonner/dist/styles.css'; /* as a file: the CSP refuses the <style> tag sonner would add */
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:is([data-theme='dark'] *, [data-theme='classic'] *));
 
 /*
- * Design tokens: ADR-001 §5, mirrored from ui/design/diffractllm-console.pen.
+ * Design tokens: ADR-001 §5, mirrored from ui/design/diffractllm-console-v2.pen.
+ * public/theme.js sets data-theme on <html> before the first paint: light, dark or classic.
  * Our `accent` (ink) is shadcn's --primary; shadcn's --accent is the hover surface.
  */
 :root {
@@ -34,7 +32,7 @@
   --accent-foreground: #0e141c;
   --destructive: #97302b; /* bad */
   --border: #d5dce6; /* line */
-  --input: #d5dce6;
+  --input: #7f8a9a;
   --ring: #0e141c;
 
   --info: #24568f;
@@ -88,28 +86,50 @@
   --sidebar-ring: #0e141c;
 
   --radius: 0.375rem; /* radius-control 6px: shadcn rounds controls with rounded-lg */
+  --card-edge: #ffffff00;
+  --tag-edge: #0e141c38;
+  --hover-band: #0e141c1a;
+  --skeleton: #e3e8f0;
+  --shadow-card-color: #0e141c0f;
+  --shadow-menu-color: #0e141c24;
+  --shadow-overlay-color: #0e141c38;
+  --status-2xx: #12805c;
+  --status-4xx: #c08210;
+  --status-5xx: #b91c24;
+  --status-2xx-text: #13694a;
+  --status-4xx-text: #845003;
+  --status-5xx-text: #a8231f;
+  --status-2xx-tint: #12805c1a;
+  --status-4xx-tint: #cf8e1424;
+  --status-5xx-tint: #b91c241a;
+  --series-1: #12907f;
+  --series-2: #c2610c;
+  --series-3: #2563c9;
+  --series-4: #a83a94;
+  --series-other: #6b7280;
 }
 
-.dark {
+[data-theme='dark'],
+[data-theme='classic'] {
   color-scheme: dark; /* native date and time pickers follow the theme */
-  --background: #07090d;
+  --background: #0a0d13;
   --foreground: #edf1f7;
-  --card: #11151d;
+  --card: #121721;
   --card-foreground: #edf1f7;
-  --popover: #11151d;
+  --popover: #121721;
   --popover-foreground: #edf1f7;
   --primary: #edf1f7;
-  --primary-foreground: #07090d;
+  --primary-foreground: #0a0d13;
   --brand: #2fd27a;
   --secondary: #0a0d12;
   --secondary-foreground: #edf1f7;
   --muted: #0a0d12;
   --muted-foreground: #96a2b6;
-  --accent: #0a0d12;
+  --accent: #1c2330;
   --accent-foreground: #edf1f7;
   --destructive: #e0776f;
-  --border: #232b3a;
-  --input: #232b3a;
+  --border: #252d3b;
+  --input: #616d82;
   --ring: #edf1f7;
 
   --info: #6ca3de;
@@ -156,17 +176,93 @@
   --sidebar: #0a0d12;
   --sidebar-foreground: #edf1f7;
   --sidebar-primary: #edf1f7;
-  --sidebar-primary-foreground: #07090d;
-  --sidebar-accent: #11151d;
+  --sidebar-primary-foreground: #0a0d13;
+  --sidebar-accent: #121721;
   --sidebar-accent-foreground: #edf1f7;
-  --sidebar-border: #232b3a;
+  --sidebar-border: #252d3b;
   --sidebar-ring: #edf1f7;
+  --card-edge: #edf1f70d;
+  --tag-edge: #edf1f72b;
+  --hover-band: #edf1f724;
+  --skeleton: #222a38;
+  --shadow-card-color: #00000040;
+  --shadow-menu-color: #00000080;
+  --shadow-overlay-color: #000000a6;
+  --status-2xx: #2b8a6b;
+  --status-4xx: #d9962f;
+  --status-5xx: #e5484d;
+  --status-2xx-text: #6fc7a6;
+  --status-4xx-text: #e9b665;
+  --status-5xx-text: #ff8f8b;
+  --status-2xx-tint: #2b8a6b26;
+  --status-4xx-tint: #d9962f24;
+  --status-5xx-tint: #e5484d2b;
+  --series-1: #22a699;
+  --series-2: #db7a2e;
+  --series-3: #3b7ddd;
+  --series-4: #b04fa8;
+  --series-other: #5b6475;
+}
+
+/* Classic: the neutral greys of the first console. Everything not listed is the same as dark. */
+[data-theme='classic'] {
+  --background: #0f1115;
+  --foreground: #e6e8ec;
+  --card: #161920;
+  --card-foreground: #e6e8ec;
+  --popover: #161920;
+  --popover-foreground: #e6e8ec;
+  --primary: #e6e8ec;
+  --primary-foreground: #0f1115;
+  --secondary: #12151b;
+  --muted: #12151b;
+  --muted-foreground: #9aa3b2;
+  --accent: #20242d;
+  --accent-foreground: #e6e8ec;
+  --destructive: #f07a73;
+  --border: #262b35;
+  --ring: #e6e8ec;
+  --info: #6ca8f0;
+  --success: #5fd39b;
+  --warning: #f2b85b;
+  --nav-selected: #e6e8ec12;
+  --sidebar: #12151b;
+  --sidebar-foreground: #e6e8ec;
+  --sidebar-border: #262b35;
 }
 
 @theme inline {
-  --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
   --font-heading: var(--font-sans);
-  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --font-mono: 'Geist Mono Variable', ui-monospace, monospace;
+
+  --text-2xs: 0.6875rem; /* 11px */
+  --text-2xs--line-height: 1rem;
+  --text-sm: 0.8125rem; /* 13px, the text of tables and forms */
+  --text-sm--line-height: 1.25rem;
+  --text-md: 0.875rem; /* 14px, navigation and section titles */
+  --text-md--line-height: 1.25rem;
+
+  --ease-calm: cubic-bezier(0.22, 1, 0.36, 1); /* the one curve of the console */
+  --default-transition-duration: 120ms;
+  --default-transition-timing-function: var(--ease-calm);
+
+  --shadow-card: 0 1px 3px var(--shadow-card-color), inset 0 1px 0 var(--card-edge);
+  --shadow-menu: 0 8px 24px var(--shadow-menu-color), inset 0 1px 0 var(--card-edge);
+  --shadow-overlay: 0 16px 48px var(--shadow-overlay-color), inset 0 1px 0 var(--card-edge);
+
+  --color-tag-edge: var(--tag-edge);
+  --color-hover-band: var(--hover-band);
+  --color-skeleton: var(--skeleton);
+  --color-status-2xx: var(--status-2xx);
+  --color-status-4xx: var(--status-4xx);
+  --color-status-5xx: var(--status-5xx);
+  --color-status-2xx-text: var(--status-2xx-text);
+  --color-status-4xx-text: var(--status-4xx-text);
+  --color-status-5xx-text: var(--status-5xx-text);
+  --color-status-2xx-tint: var(--status-2xx-tint);
+  --color-status-4xx-tint: var(--status-4xx-tint);
+  --color-status-5xx-tint: var(--status-5xx-tint);
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -222,12 +318,12 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
 
-  /* shadcn: controls use rounded-lg, cards rounded-xl */
+  /* controls use rounded-lg, cards and menus rounded-xl, panels and dialogs rounded-2xl */
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: var(--radius); /* radius-control 6px */
-  --radius-xl: 4px; /* radius-card: lightly rounded, near sharp */
-  --radius-2xl: 6px;
+  --radius-xl: 8px; /* radius-card */
+  --radius-2xl: 10px; /* radius-overlay */
 }
 
 @layer base {
@@ -238,34 +334,22 @@
     @apply bg-background text-foreground;
   }
   html {
-    @apply font-sans;
+    @apply font-sans antialiased;
+  }
+  h1:focus {
+    outline: none; /* the page title takes focus after a navigation, only for screen readers */
   }
 }
 
-/*
- * Calm navigation (View Transitions API): the selected-row highlight glides to the new item
- * and the page cross-fades. Browsers without support navigate instantly; reduced motion opts out.
- */
-.nav-indicator {
-  view-transition-name: nav-indicator;
-}
-
-::view-transition-group(nav-indicator) {
-  animation-duration: 280ms;
-  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation-duration: 180ms;
-  animation-timing-function: ease-out;
-}
-
+/* Reduced motion: nothing moves or spins. Colour and opacity still change, without delay. */
 @media (prefers-reduced-motion: reduce) {
-  ::view-transition-group(*),
-  ::view-transition-old(*),
-  ::view-transition-new(*) {
-    animation: none !important;
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 

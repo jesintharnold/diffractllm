@@ -77,7 +77,7 @@ func (ds *DiffractLLMServer) chatCompletion(
 				}
 			}
 			if len(chunk.Choices) > 0 && chunk.Choices[0].FinishReason != nil {
-				rctx.StreamFinishReason = *chunk.Choices[0].FinishReason
+				rctx.FinishReason = *chunk.Choices[0].FinishReason
 			}
 			for i := range chunk.Choices {
 				if deltas := chunk.Choices[i].Delta.ToolCalls; len(deltas) > 0 {
@@ -137,6 +137,9 @@ func (ds *DiffractLLMServer) chatCompletion(
 		}
 
 		rctx.Usage = upstreamRes.Usage
+		if len(upstreamRes.Choices) > 0 && upstreamRes.Choices[0].FinishReason != nil {
+			rctx.FinishReason = *upstreamRes.Choices[0].FinishReason
+		}
 		rctx.ToolInvocations = kinds.ToolInvocationsFromChat(upstreamRes)
 		ds.price(rctx, pricing)
 		rctx.ResponseStatus = http.StatusOK

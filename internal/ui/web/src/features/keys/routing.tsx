@@ -1,236 +1,200 @@
-import { CircleCheck, Info, Plus, Trash2, TriangleAlert } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { ChevronDown, Plus, Trash2 } from 'lucide-react'
+import { useId, useState } from 'react'
 import { ProviderLogo } from '@/components/provider-logo'
+import { Segmented } from '@/components/segmented'
 import { Button } from '@/components/ui/button'
-import { Command, CommandEmpty, CommandItem, CommandList } from '@/components/ui/command'
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/ui/dropdown-menu'
+import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { newDraft, rebalance, weightTotal, type RouteDraft } from '@/features/keys/routing-utils'
+import { newDraft, rebalance, type RouteDraft } from '@/features/keys/routing-utils'
 import { useAllCredentials } from '@/features/providers/api'
-import { ModelChips, Segmented } from '@/features/providers/form'
+import { ModelChips } from '@/features/providers/model-chips'
 import { providerLabel } from '@/lib/provider-colors'
 import { cn } from '@/lib/utils'
 
-// The ⓘ beside the routing title: how weights work, on click (design 05.2b).
-function WeightsInfo() {
-  return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          aria-label="How weights work"
-          className="flex size-[18px] items-center justify-center rounded-full bg-nav-selected text-foreground transition-colors hover:bg-muted data-[state=open]:bg-primary data-[state=open]:text-primary-foreground"
-        >
-          <Info className="size-3" />
-        </button>
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-[340px] gap-2 rounded-md p-3.5">
-        <span className="text-[13px] font-semibold">How weights work</span>
-        <p className="text-[11px] leading-relaxed text-muted-foreground">
-          Weights split traffic between providers and must total 1.00 before the key can be saved.
-        </p>
-        <p className="text-[11px] leading-relaxed text-muted-foreground">
-          A single provider is fixed at 1.00. Add a second and both become editable.
-        </p>
-      </PopoverContent>
-    </Popover>
-  )
+const MODELS = [
+  { value: 'all', label: 'All models' },
+  { value: 'some', label: 'Only selected' },
+] as const
+
+// "All models, 1 blocked" · "gpt-4o, gpt-4o-mini"
+function summary(d: RouteDraft): string {
+  const allowed = d.allModels ? 'All models' : d.allowed.join(', ') || 'No models selected'
+  return d.blocked.length > 0 ? `${allowed}, ${String(d.blocked.length)} blocked` : allowed
 }
 
-function AddProvider({ used, onAdd }: { used: string[]; onAdd: (provider: string) => void }) {
-  const creds = useAllCredentials()
-  // Only providers that hold a credential can serve traffic.
-  const options = [...new Set((creds.data ?? []).map((c) => c.provider))]
-    .filter((p) => !used.includes(p))
+// Only a provider that has a credential can serve requests.
+export function AddRoute({
+  value,
+  onChange,
+}: {
+  value: RouteDraft[]
+  onChange: (next: RouteDraft[]) => void
+}) {
+  const credentials = useAllCredentials().data ?? []
+  const options = [...new Set(credentials.map((c) => c.provider))]
+    .filter((p) => !value.some((d) => d.provider === p))
     .sort()
   return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button variant="outline" disabled={options.length === 0}>
-          <Plus className="text-muted-foreground" />
+    <Menu>
+      <MenuTrigger asChild>
+        <Button type="button" variant="outline" disabled={options.length === 0}>
+          <Plus />
           Add provider
         </Button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-[260px] p-1.5">
-        <Command>
-          <CommandList>
-            <CommandEmpty className="py-4 text-sm text-muted-foreground">
-              No other provider has a credential.
-            </CommandEmpty>
-            {options.map((p) => (
-              <CommandItem
-                key={p}
-                value={p}
-                onSelect={() => {
-                  onAdd(p)
-                }}
-                className="gap-2.5 py-2"
-              >
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-md border bg-muted">
-                  <ProviderLogo provider={p} className="size-5" />
-                </span>
-                <span className="text-sm font-medium">{providerLabel(p)}</span>
-              </CommandItem>
-            ))}
-          </CommandList>
-        </Command>
-      </PopoverContent>
-    </Popover>
+      </MenuTrigger>
+      <MenuContent>
+        {options.map((p) => (
+          <MenuItem
+            key={p}
+            onSelect={() => {
+              onChange(rebalance([...value, newDraft(p)]))
+            }}
+          >
+            <ProviderLogo provider={p} className="size-4" />
+            {providerLabel(p)}
+          </MenuItem>
+        ))}
+      </MenuContent>
+    </Menu>
   )
 }
 
-function TotalWeight({ drafts }: { drafts: RouteDraft[] }) {
-  if (drafts.length < 2) return null
-  const total = weightTotal(drafts)
-  const ok = Math.abs(total - 1) <= 1e-6
-  return (
-    <span
-      className={cn(
-        'flex items-center gap-1.5 font-mono text-[11px]',
-        ok ? 'text-success' : 'text-warning',
-      )}
-    >
-      {ok ? <CircleCheck className="size-3.5" /> : <TriangleAlert className="size-3.5" />}
-      Total {Number.isFinite(total) ? total.toFixed(2) : '—'}
-    </span>
-  )
-}
-
-function ProviderBlock({
-  draft,
-  single,
+function Route({
+  draft: d,
+  only,
+  open,
+  onOpen,
   onChange,
   onRemove,
 }: {
   draft: RouteDraft
-  single: boolean
+  only: boolean
+  open: boolean
+  onOpen: () => void
   onChange: (next: RouteDraft) => void
   onRemove: () => void
 }) {
-  const name = providerLabel(draft.provider)
+  const id = useId()
+  const name = providerLabel(d.provider)
   return (
-    <div className="flex flex-col gap-3.5 rounded-lg border bg-muted p-4">
-      <div className="flex items-center gap-2.5">
-        <span className="flex size-[34px] shrink-0 items-center justify-center rounded-lg border bg-card">
-          <ProviderLogo provider={draft.provider} className="size-5" />
+    <li className="overflow-hidden rounded-lg border">
+      <div className="relative flex min-h-14 items-center gap-3 px-3 transition-colors hover:bg-nav-selected">
+        <span className="grid size-9 shrink-0 place-items-center rounded-lg border bg-secondary">
+          <ProviderLogo provider={d.provider} />
         </span>
-        <span className="flex-1 truncate text-sm font-semibold">{name}</span>
-        <span className="text-[10px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
-          Weight
-        </span>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={onOpen}
+          className="flex min-w-0 flex-1 flex-col text-left outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+        >
+          <span className="text-sm font-semibold">{name}</span>
+          <span className="w-full truncate text-xs text-muted-foreground">{summary(d)}</span>
+        </button>
         <Input
           inputMode="decimal"
-          aria-label={`${name} weight`}
-          value={single ? '1.00' : draft.weight}
-          disabled={single}
+          unit="%"
+          aria-label={`Share of ${name}`}
+          value={only ? '100' : d.weight}
+          disabled={only}
           onChange={(e) => {
-            onChange({ ...draft, weight: e.target.value })
+            onChange({ ...d, weight: e.target.value })
           }}
-          className="h-8 w-16 text-center font-mono text-xs md:text-xs"
+          className="relative z-1 w-20 shrink-0 text-right font-mono text-xs"
         />
-        {!single && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Remove ${name}`}
-            onClick={onRemove}
-            className="text-muted-foreground hover:text-destructive"
+        <ChevronDown
+          className={cn(
+            'size-4 shrink-0 text-muted-foreground transition-transform duration-200',
+            open && 'rotate-180',
+          )}
+          aria-hidden
+        />
+      </div>
+      {open && (
+        <div id={id} className="flex flex-col gap-4 border-t bg-secondary p-3.5">
+          <Field label="Models">
+            <Segmented
+              fill
+              label={`Models of ${name}`}
+              value={d.allModels ? 'all' : 'some'}
+              options={MODELS}
+              onChange={(next) => {
+                onChange({ ...d, allModels: next === 'all' })
+              }}
+            />
+          </Field>
+          {!d.allModels && (
+            <Field label="Selected models">
+              <ModelChips
+                provider={d.provider}
+                value={d.allowed}
+                onChange={(allowed) => {
+                  onChange({ ...d, allowed })
+                }}
+              />
+            </Field>
+          )}
+          <Field
+            label="Blocked models"
+            hint="A blocked model is never used, also when it is selected"
           >
-            <Trash2 />
-          </Button>
-        )}
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <span className="text-xs text-muted-foreground">
-          Allowed models <span className="text-destructive">*</span>
-        </span>
-        <Segmented
-          label={`${name} allowed models`}
-          value={draft.allModels ? 'all' : 'specific'}
-          options={[
-            ['all', 'All models'],
-            ['specific', 'Specific models'],
-          ]}
-          onChange={(v) => {
-            onChange({ ...draft, allModels: v === 'all' })
-          }}
-        />
-        {!draft.allModels && (
-          <ModelChips
-            provider={draft.provider}
-            value={draft.allowed}
-            onChange={(allowed) => {
-              onChange({ ...draft, allowed })
-            }}
-            placeholder={`Search ${name} models to allow`}
-          />
-        )}
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <span className="text-xs text-muted-foreground">
-          Blocked models <span className="ml-1 text-[10px]">optional</span>
-        </span>
-        <ModelChips
-          provider={draft.provider}
-          value={draft.blocked}
-          onChange={(blocked) => {
-            onChange({ ...draft, blocked })
-          }}
-          placeholder={`Search ${name} models to block`}
-        />
-        <span className="text-[11px] text-muted-foreground">
-          A block wins over the allow list on this provider.
-        </span>
-      </div>
-    </div>
+            <ModelChips
+              provider={d.provider}
+              value={d.blocked}
+              onChange={(blocked) => {
+                onChange({ ...d, blocked })
+              }}
+            />
+          </Field>
+          {!only && (
+            <Button type="button" variant="danger" className="self-start" onClick={onRemove}>
+              <Trash2 />
+              Remove {name}
+            </Button>
+          )}
+        </div>
+      )}
+    </li>
   )
 }
 
-// A key's providers: which models each may serve and how traffic is split (designs 05.2, 05.3).
-// `lead` is whatever sits at the left of the toolbar: a title on the detail page, a hint in the drawer.
-export function RoutingEditor({
+// The providers of a key: the models each may serve, and its share of the requests.
+export function RouteList({
   value,
   onChange,
-  lead,
 }: {
   value: RouteDraft[]
   onChange: (next: RouteDraft[]) => void
-  lead: ReactNode
 }) {
+  const [open, setOpen] = useState<string>()
+  if (value.length === 0) {
+    return (
+      <p className="rounded-lg border border-dashed p-5 text-center text-xs text-muted-foreground">
+        No provider yet. Add one to say where the requests of this key go.
+      </p>
+    )
+  }
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2.5">
-        {lead}
-        <WeightsInfo />
-        <span className="flex-1" />
-        <TotalWeight drafts={value} />
-        <AddProvider
-          used={value.map((d) => d.provider)}
-          onAdd={(p) => {
-            onChange(rebalance([...value, newDraft(p)]))
-          }}
-        />
-      </div>
-      {value.length === 0 && (
-        <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
-          No provider yet. Add one to say where this key may send traffic.
-        </p>
-      )}
-      {value.map((d, i) => (
-        <ProviderBlock
+    <ul className="flex flex-col gap-2">
+      {value.map((d) => (
+        <Route
           key={d.provider}
           draft={d}
-          single={value.length === 1}
+          only={value.length === 1}
+          open={open === d.provider}
+          onOpen={() => {
+            setOpen(open === d.provider ? undefined : d.provider)
+          }}
           onChange={(next) => {
-            onChange(value.map((x, j) => (j === i ? next : x)))
+            onChange(value.map((x) => (x.provider === d.provider ? next : x)))
           }}
           onRemove={() => {
-            onChange(rebalance(value.filter((_, j) => j !== i)))
+            onChange(rebalance(value.filter((x) => x.provider !== d.provider)))
           }}
         />
       ))}
-    </div>
+    </ul>
   )
 }

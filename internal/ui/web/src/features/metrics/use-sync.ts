@@ -1,6 +1,6 @@
 import { useIsFetching, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { HAS_TRAFFIC_KEY, RECENT_KEY } from '@/features/metrics/api'
+import { HAS_TRAFFIC_KEY } from '@/features/metrics/api'
 import { refreshClock } from '@/lib/clock'
 import { useTimeRange } from '@/lib/time-range'
 
@@ -26,16 +26,12 @@ export function useSync() {
 
   const sync = () => {
     setClicked(true)
-    if (spec.kind === 'preset') {
-      // Moves "now" forward: the window changes, so tiles and chart refetch under a new key.
-      // Recent requests and the traffic check have fixed keys, so they are refetched directly.
-      refreshClock()
-      void queryClient.invalidateQueries({ queryKey: HAS_TRAFFIC_KEY })
-      void queryClient.invalidateQueries({ queryKey: RECENT_KEY })
-    } else {
-      // A custom range is fixed, so refetch the same keys.
-      void queryClient.invalidateQueries({ queryKey: ['metrics'] })
-    }
+    // Moves "now" forward: every window that follows it changes and refetches under a new key.
+    refreshClock()
+    // Only the traffic check, and a custom range with all it shows, keep their keys.
+    void queryClient.invalidateQueries({
+      queryKey: spec.kind === 'preset' ? HAS_TRAFFIC_KEY : ['metrics'],
+    })
   }
 
   return { sync, syncing: clicked || fetching }

@@ -1,46 +1,54 @@
-import { RefreshCw, Settings } from 'lucide-react'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { Boxes, RefreshCw, Settings } from 'lucide-react'
+import { useState } from 'react'
+import { Link } from 'react-router'
 import { toast } from 'sonner'
+import { Card } from '@/components/card'
+import { EmptyState } from '@/components/empty-state'
 import { PageBody } from '@/components/layout/page-body'
 import { PageHeader } from '@/components/layout/page-header'
+import { LineTabs, TabPanel } from '@/components/line-tabs'
 import { Button } from '@/components/ui/button'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { useCatalogSummary, useSyncCatalog } from '@/features/catalog/api'
+import {
+  pricingOf,
+  useCatalogSettings,
+  useCatalogSummary,
+  useSyncCatalog,
+} from '@/features/catalog/api'
+import { CatalogStrip } from '@/features/catalog/catalog-strip'
 import { ModelsTab } from '@/features/catalog/models-tab'
 import { ProvidersTab } from '@/features/catalog/providers-tab'
-import { CatalogSettingsSheet } from '@/features/catalog/settings-sheet'
-import { SummaryStrip } from '@/features/catalog/summary-strip'
+import { CatalogSettingsPanel } from '@/features/catalog/settings-panel'
 import { formatCount } from '@/lib/format'
-import { cn } from '@/lib/utils'
+import { useUrlState } from '@/lib/use-url-state'
 
 const TABS = [
   { value: 'providers', label: 'Providers' },
   { value: 'models', label: 'Models' },
 ] as const
-type Tab = (typeof TABS)[number]['value']
 
-// One underline that slides between the tabs instead of jumping (design 02.1 / 02.2).
-function useIndicator(active: Tab) {
-  const list = useRef<HTMLDivElement>(null)
-  const [box, setBox] = useState({ left: 0, width: 0 })
-  useLayoutEffect(() => {
-    const el = list.current?.querySelector<HTMLElement>(`[data-value="${active}"]`)
-    if (el) setBox({ left: el.offsetLeft, width: el.offsetWidth })
-  }, [active])
-  return { list, box }
-}
-
-// 02 · Model catalog: the summary strip once at the top, then Providers and Models.
+// 02 · Model catalog. The tab and the filters are in the address.
 export default function CatalogPage() {
-  const [tab, setTab] = useState<Tab>('providers')
+  const { get, set } = useUrlState()
+  const tab = get('tab') === 'models' ? 'models' : 'providers'
   const [settingsOpen, setSettingsOpen] = useState(false)
   const summary = useCatalogSummary()
+  const settings = useCatalogSettings()
   const { sync, syncing: waiting } = useSyncCatalog((outcome) => {
     if (outcome.ok) toast.success(`Catalog synced: ${formatCount(outcome.models)} models`)
     else toast.error(`Catalog sync failed: ${outcome.error}`)
   })
-  const { list, box } = useIndicator(tab)
   const syncing = waiting || Boolean(summary.data?.syncing)
+  const none = summary.data?.providers.length === 0
+
+  const note =
+    tab === 'providers'
+      ? 'Usage in the last 24 hrs'
+      : pricingOf(get('price')) !== 'unpriced'
+        ? 'Prices per 1M tokens, USD'
+        : settings.data &&
+          (settings.data.missing_price === 'reject'
+            ? 'Requests to these models are rejected'
+            : 'Requests to these models are charged $0.00')
 
   return (
     <>
@@ -57,58 +65,61 @@ export default function CatalogPage() {
               <Settings className="text-muted-foreground" />
               Catalog settings
             </Button>
-            <Button
-              variant="outline"
-              disabled={syncing}
-              onClick={sync}
-            >
-              <RefreshCw
-                className={cn('text-muted-foreground', syncing && 'animate-spin motion-reduce:animate-none')}
-              />
-              Sync now
+            <Button variant="outline" pending={syncing} onClick={sync}>
+              {!syncing && <RefreshCw className="text-muted-foreground" />}
+              {syncing ? 'Syncing' : 'Sync now'}
             </Button>
           </>
         }
       />
       <PageBody>
-        <SummaryStrip />
-        <Tabs
+        {!none && <CatalogStrip syncing={syncing} />}
+        <LineTabs
+          label="Catalog"
           value={tab}
-          onValueChange={(v) => {
-            setTab(v as Tab)
+          onChange={(next) => {
+            // The filters belong to the models, so they go with that tab.
+            set({
+              tab: next === 'models' ? next : '',
+              q: '',
+              provider: '',
+              type: '',
+              price: '',
+              page: '',
+            })
           }}
-          className="gap-4"
+          tabs={TABS}
+          note={!none && note}
         >
-          <TabsList
-            ref={list}
-            variant="line"
-            className="relative h-auto w-full justify-start gap-1 border-b p-0"
-          >
-            {TABS.map((t) => (
-              <TabsTrigger
-                key={t.value}
-                value={t.value}
-                data-value={t.value}
-                className="h-10 flex-none px-3.5 text-[13px] after:hidden data-active:text-primary dark:data-active:text-primary"
-              >
-                {t.label}
-              </TabsTrigger>
-            ))}
-            <span
-              aria-hidden
-              className="absolute -bottom-px h-0.5 bg-primary transition-[left,width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
-              style={{ left: box.left, width: box.width }}
-            />
-          </TabsList>
-          <TabsContent value="providers" className="animate-in duration-300 fade-in-0">
-            <ProvidersTab />
-          </TabsContent>
-          <TabsContent value="models" className="animate-in duration-300 fade-in-0">
-            <ModelsTab />
-          </TabsContent>
-        </Tabs>
+          {none ? (
+            <TabPanel value={tab}>
+              <Card>
+                <EmptyState
+                  icon={Boxes}
+                  title="No providers yet"
+                  action={
+                    <Button asChild>
+                      <Link to="/models/api-keys">Add API key</Link>
+                    </Button>
+                  }
+                >
+                  Add an API key for OpenAI or Azure to see its models here.
+                </EmptyState>
+              </Card>
+            </TabPanel>
+          ) : (
+            <>
+              <TabPanel value="providers">
+                <ProvidersTab />
+              </TabPanel>
+              <TabPanel value="models">
+                <ModelsTab />
+              </TabPanel>
+            </>
+          )}
+        </LineTabs>
       </PageBody>
-      <CatalogSettingsSheet open={settingsOpen} onOpenChange={setSettingsOpen} />
+      <CatalogSettingsPanel open={settingsOpen} onOpenChange={setSettingsOpen} />
     </>
   )
 }

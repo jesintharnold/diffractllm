@@ -31,6 +31,14 @@ docs {
   One page of requests, newest first. `limit` defaults to 50, max 200 (`max_page`).
   `total` is the row count for the whole window, for the pager.
 
+  `status` filters: `success`, `error`, `4xx`, `5xx` or `cancelled`. `error` is `4xx` and `5xx` together.
+
+  `session` takes the `id` of one request and returns only the requests of its session. It is a
+  request id because two virtual keys can send the same session id. The time range still applies.
+
+  `cached_input_tokens` is part of `input_tokens`. `credential`, `pod`, `session_id`, `affinity` and
+  `affinity_reason` are left out when the request has none; "Request detail" explains the values.
+
   `result` is one of `ok`, `rejected`, `upstream_error`, `gateway_error`, `client_abort` (cancelled).
   `id` is the event id used by detail and payload (not the client's `X-Request-ID`).
 
@@ -49,7 +57,12 @@ docs {
         "cost_usd": 0.01159,
         "http_status": 200,
         "result": "ok",
-        "client_id": "acme-prod"
+        "client_id": "acme-prod",
+        "cached_input_tokens": 512,
+        "credential": "openai-prod",
+        "pod": "diffract-7c9f4-k2x8p",
+        "session_id": "7c1e9b40-52d8",
+        "affinity": "hit"
       }
     ]
   }

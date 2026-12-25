@@ -1,4 +1,5 @@
 import type { PricingFields } from '@/features/pricing/api'
+import { formatPrice } from '@/lib/format'
 
 // Sections in core.Pricing's order. A key lands in the first section whose test matches.
 const SECTIONS: readonly (readonly [string, (key: string) => boolean])[] = [
@@ -17,8 +18,8 @@ const ORDER = ['Text', 'Cache', 'Reasoning', 'Audio', 'Image', 'Video', 'Charact
 const SHORT: readonly (readonly [string, string, number])[] = [
   ['input_cost_per_token', 'Input', 0],
   ['output_cost_per_token', 'Output', 1],
-  ['cache_read_input_token_cost', 'Read', 0],
-  ['cache_creation_input_token_cost', 'Write', 1],
+  ['cache_read_input_token_cost', 'Cache read', 0],
+  ['cache_creation_input_token_cost', 'Cache write', 1],
 ]
 
 // "_batches_above_272k_tokens" → "batch, >272k"
@@ -40,16 +41,23 @@ export interface FieldInfo {
 
 // "input_cost_per_token_batches" → "Input · batch"; uncommon keys read as "Output / reasoning token".
 export function describe(key: string): FieldInfo {
-  if (key === 'input_cost_per_token_cache_hit') return { key, label: 'Read · cache hit', sort: 'zz0' }
+  if (key === 'input_cost_per_token_cache_hit')
+    return { key, label: 'Cache read · hit', sort: 'zz0' }
   for (const [prefix, short, rank] of SHORT) {
     if (key === prefix || key.startsWith(`${prefix}_`)) {
       const q = qualifiers(key.slice(prefix.length))
       // Pair rates by qualifier so Input and Output sit side by side.
-      return { key, label: q ? `${short} · ${q}` : short, sort: `${q === '' ? '' : 'q'}${q} ${String(rank)}` }
+      return {
+        key,
+        label: q ? `${short} · ${q}` : short,
+        sort: `${q === '' ? '' : 'q'}${q} ${String(rank)}`,
+      }
     }
   }
   const cache = /^cache_(read|creation)_input_(\w+)_token_cost$/.exec(key)
-  const words = (cache ? `${cache[1] === 'read' ? 'read' : 'write'}_cost_per_${cache[2] ?? ''}_token` : key)
+  const words = (
+    cache ? `${cache[1] === 'read' ? 'read' : 'write'}_cost_per_${cache[2] ?? ''}_token` : key
+  )
     .replace(/^cost_per_/, 'per_')
     .replace('_cost_per_', ' / ')
     .replaceAll('_', ' ')
@@ -94,7 +102,9 @@ export function fieldSections(bases: PricingFields[], override: PricingFields): 
   }
   return ORDER.filter((t) => grouped.has(t)).map((title) => ({
     title,
-    fields: (grouped.get(title) ?? []).sort((a, b) => a.sort.localeCompare(b.sort, 'en', { numeric: true })),
+    fields: (grouped.get(title) ?? []).sort((a, b) =>
+      a.sort.localeCompare(b.sort, 'en', { numeric: true }),
+    ),
   }))
 }
 
@@ -111,25 +121,38 @@ function unitOf(key: string): string {
   return m[1] === 'character' ? 'char' : (m[1] ?? 'unit')
 }
 
-// A field's rate as people read it: token rates per 1M ("$2.50/1M"), the rest per unit
-// ("$0.04/image").
-export function rateText(key: string, v: number): string {
-  const unit = unitOf(key)
-  if (unit === 'token') return per1M(v)
-  return `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 8 })}/${unit}`
+const isTokenRate = (key: string) => unitOf(key) === 'token'
+
+// Token rates are stored per token and read per 1M tokens; the other rates are per their own unit.
+// toPrecision takes away the noise of the multiplication: 0.15, not 0.15000000000000002.
+export const shownRate = (key: string, rate: number) =>
+  isTokenRate(key) ? Number((rate * 1e6).toPrecision(12)) : rate
+
+// What was typed, back in the stored unit; undefined when it is not a price.
+export function typedRate(key: string, text: string): number | undefined {
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(text.trim())) return undefined
+  return Number(isTokenRate(key) ? `${text.trim()}e-6` : text)
+}
+
+export const rateText = (key: string, rate: number) => formatPrice(shownRate(key, rate))
+
+// 2.5 → 2: "−20%". 0 is "Free".
+export function changeText(base: number | undefined, custom: number | undefined): string {
+  if (custom === undefined) return '–'
+  if (custom === 0) return 'Free'
+  if (!base) return 'New'
+  const change = (custom / base - 1).toLocaleString('en-US', {
+    style: 'percent',
+    maximumFractionDigits: 1,
+    signDisplay: 'exceptZero',
+  })
+  return change === '0%' ? 'Same' : change.replace('-', '−')
 }
 
 // A flat price object as JSON, numbers in plain form (never 3.625e-9).
 export function pricingJSON(p: PricingFields): string {
-  const lines = Object.entries(p).flatMap(([k, v]) => (v === undefined ? [] : [`  ${JSON.stringify(k)}: ${plain(v)}`]))
+  const lines = Object.entries(p).flatMap(([k, v]) =>
+    v === undefined ? [] : [`  ${JSON.stringify(k)}: ${plain(v)}`],
+  )
   return lines.length === 0 ? '{}' : `{\n${lines.join(',\n')}\n}`
-}
-
-// Per-token rate → "$2.50/1M"; tiny rates keep four decimals so they don't read as $0.00.
-function per1M(perToken: number): string {
-  const v = perToken * 1e6
-  return `$${v.toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: v > 0 && v < 0.01 ? 4 : 2,
-  })}/1M`
 }

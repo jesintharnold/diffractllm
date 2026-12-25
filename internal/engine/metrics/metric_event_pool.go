@@ -91,8 +91,8 @@ func (e *MetricEvent) fill(rctx *reqctx.DiffractLLMContext) {
 		Provider:       string(rctx.Modelkey.Provider),
 		Model:          rctx.Modelkey.ModelName,
 		UpstreamModel:  rctx.UpstreamModel,
-		Stream:         rctx.StreamChunks > 0 || rctx.StreamAborted || rctx.StreamFinishReason != "",
-		FinishReason:   string(rctx.StreamFinishReason),
+		Stream:         rctx.StreamChunks > 0 || rctx.StreamAborted,
+		FinishReason:   string(rctx.FinishReason),
 		Pricing:        rctx.Pricing,
 	}
 	if rctx.Usage != nil {

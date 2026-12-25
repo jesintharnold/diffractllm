@@ -60,16 +60,18 @@ type DiffractLLMContext struct {
 	Usage           *kinds.Usage
 	ToolInvocations []kinds.ToolInvocation
 
-	Cost               float64
-	Pricing            *catalog.Pricing
-	StreamChunks       int32
-	StreamFinishReason kinds.FinishReason
-	StreamAborted      bool
-	StartedAt          time.Time
-	Marks              [NumStages]time.Duration
+	Cost          float64
+	Pricing       *catalog.Pricing
+	StreamChunks  int32
+	StreamAborted bool
+	FinishReason  kinds.FinishReason // why the model stopped, streamed or not
+	StartedAt     time.Time
+	Marks         [NumStages]time.Duration // 0: the stage did not finish
 }
 
-func (rc *DiffractLLMContext) Mark(s Stage) { rc.Marks[s] = time.Since(rc.StartedAt) }
+// Mark records the end of a stage. The Windows clock moves in steps of about 0.5 ms, so a quick stage can
+// read as 0; it is kept as 1 ns, because 0 means that the stage did not finish.
+func (rc *DiffractLLMContext) Mark(s Stage) { rc.Marks[s] = max(time.Since(rc.StartedAt), 1) }
 
 const HeaderCredentialID = "x-diffract-credential-id"
 
@@ -214,7 +216,7 @@ func (rc *DiffractLLMContext) reset() {
 	rc.Cost = 0
 	rc.Pricing = nil
 	rc.StreamChunks = 0
-	rc.StreamFinishReason = ""
+	rc.FinishReason = ""
 	rc.StreamAborted = false
 	rc.StartedAt = time.Time{}
 	rc.Marks = [NumStages]time.Duration{}

@@ -18,9 +18,9 @@ import (
 var providerWriteMu sync.Mutex
 
 type updateProviderRequest struct {
-	Network       transport.NetworkConfig `json:"network_config"`
-	Proxy         *transport.ProxyConfig  `json:"proxy_config,omitempty"`
-	ConfirmUnsafe bool                    `json:"confirm_unsafe,omitempty"`
+	Network       *transport.NetworkConfig `json:"network_config"` // {} removes every setting
+	Proxy         *transport.ProxyConfig   `json:"proxy_config,omitempty"`
+	ConfirmUnsafe bool                     `json:"confirm_unsafe,omitempty"`
 }
 
 func (ds *DiffractLLMServer) listProviders(c *gin.Context) {
@@ -73,9 +73,13 @@ func (ds *DiffractLLMServer) updateProvider(c *gin.Context) {
 		return
 	}
 
-	if payload.Network.IsZero() && payload.Proxy == nil {
-		adminErr(c, http.StatusBadRequest, "empty settings; PUT replaces the whole config")
-		return
+	// A misspelled key must not remove everything, so removing all settings takes an explicit {}.
+	if payload.Network == nil {
+		if payload.Proxy == nil {
+			adminErr(c, http.StatusBadRequest, "send network_config; {} removes every setting of the provider")
+			return
+		}
+		payload.Network = &transport.NetworkConfig{}
 	}
 
 	if payload.Network.AllowPrivateNetwork || payload.Network.InsecureSkipVerify {
@@ -94,7 +98,7 @@ func (ds *DiffractLLMServer) updateProvider(c *gin.Context) {
 	providerWriteMu.Lock()
 	defer providerWriteMu.Unlock()
 
-	if err := ds.dbStore.UpdateProviderConfig(provider, payload.Network, payload.Proxy); err != nil {
+	if err := ds.dbStore.UpdateProviderConfig(provider, *payload.Network, payload.Proxy); err != nil {
 		adminErr(c, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -125,6 +129,9 @@ func (ds *DiffractLLMServer) updateProvider(c *gin.Context) {
 func validateProviderSettings(payload updateProviderRequest) error {
 	if payload.Network.RequestTimeout != nil && *payload.Network.RequestTimeout <= 0 {
 		return fmt.Errorf("request_timeout must be positive")
+	}
+	if payload.Network.MaxRetries != nil && *payload.Network.MaxRetries < 0 {
+		return fmt.Errorf("max_retries cannot be negative; 0 means no retries")
 	}
 	if payload.Network.RetryBackoff != nil && *payload.Network.RetryBackoff <= 0 {
 		return fmt.Errorf("retry_backoff must be positive")

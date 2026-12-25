@@ -1,101 +1,126 @@
-import { useMemo } from 'react'
-import { DrillBreadcrumb, SelectionChips } from '@/components/charts/drill-controls'
-import { SquareHistogram, TipRow, type Bar } from '@/components/charts/square-histogram'
-import { drillFlags } from '@/components/charts/use-drill-down'
-import { Skeleton } from '@/components/ui/skeleton'
+import type { UseQueryResult } from '@tanstack/react-query'
+import { ChartColumn, ChartLine, X } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { Card, CardHeader } from '@/components/card'
+import { DrillBreadcrumb } from '@/components/charts/drill-controls'
+import { TimeChart, TimeChartSkeleton, type ChartType } from '@/components/charts/time-chart'
+import { drillFlags, type useDrillDown } from '@/components/charts/use-drill-down'
+import { OptionMenu } from '@/components/option-menu'
+import { Segmented } from '@/components/segmented'
+import { Button } from '@/components/ui/button'
 import type { RequestSummary } from '@/features/metrics/api'
-import type { RequestsView } from '@/features/overview/use-requests-view'
+import {
+  shareSeries,
+  statusRows,
+  statusSeries,
+  type Split,
+  type StatusView,
+} from '@/features/overview/chart-series'
 import { formatCount } from '@/lib/format'
-import { CANCELLED_COLOR, ERROR_COLOR, providerColor, sortProviders } from '@/lib/provider-colors'
-import { bucketSpan, countTick } from '@/lib/series'
+import { bucketSpan, countTick, perBucket } from '@/lib/series'
+import { stored } from '@/lib/stored'
 import { cn } from '@/lib/utils'
 
-// Squares tall: 18 is six between each y tick. Budgets keep the histogram's default of 13.
-const CHART_ROWS = 18
+const TYPES = [
+  { value: 'bar', label: 'Bars', icon: ChartColumn },
+  { value: 'line', label: 'Lines', icon: ChartLine },
+] as const
 
-interface Row {
-  t: string
-  providers: Record<string, number>
-  errors: number
-  cancelled: number
-  total: number
+const chartType = stored<ChartType>(
+  'diffractllm.overview.chart',
+  (raw) => TYPES.find((t) => t.value === raw)?.value ?? 'bar',
+)
+
+const STATUS_VIEWS: { value: StatusView; label: string; color?: string }[] = [
+  { value: '', label: 'All requests' },
+  { value: 'error', label: 'Errors only' },
+  { value: '4xx', label: '4xx Client error', color: 'var(--status-4xx)' },
+  { value: '5xx', label: '5xx Server error', color: 'var(--status-5xx)' },
+]
+
+const LINE_VIEWS: { value: Split; label: string }[] = [
+  { value: 'status', label: 'By status' },
+  { value: 'provider', label: 'By provider' },
+  { value: 'model', label: 'By model' },
+]
+
+const TITLES: Record<StatusView, string> = {
+  '': 'Requests',
+  error: 'Failed requests',
+  '4xx': 'Client errors',
+  '5xx': 'Server errors',
 }
 
-function toRows(summary: RequestSummary): { rows: Row[]; providers: string[] } {
-  const seen = new Set<string>()
-  const rows = summary.points.map((p) => {
-    const providers: Record<string, number> = {}
-    let total = p.errors + p.cancelled
-    for (const { provider, success } of p.providers) {
-      providers[provider] = success
-      total += success
-      seen.add(provider)
-    }
-    return { t: p.t, providers, errors: p.errors, cancelled: p.cancelled, total }
-  })
-  return { rows, providers: sortProviders(seen) }
-}
+// The smallest interval the metrics API can report on its own.
+const PICKABLE_SECONDS = 3600
 
-// Requests per bar, stacked by provider with cancelled above them and errors always on top. The
-// histogram, zoom and selection are the shared ones (see components/charts); zooming sets the
-// page's range, so the tiles above follow the chart.
-export function RequestsChart({ drill, summary, zone }: RequestsView) {
+// Requests over time. A click on a bar makes the whole page show that interval.
+export function RequestsChart({
+  summary,
+  drill,
+  zone,
+  live,
+  status,
+  onStatus,
+}: {
+  summary: UseQueryResult<RequestSummary>
+  drill: ReturnType<typeof useDrillDown>
+  zone: string
+  live: boolean
+  status: StatusView
+  onStatus: (next: StatusView) => void
+}) {
+  const type = chartType.use()
+  const [split, setSplit] = useState<Split>('status')
   const data = summary.data
+  const by = type === 'line' && status === '' ? split : 'status'
 
-  const model = useMemo(() => (data ? toRows(data) : null), [data])
-  const bars = useMemo<Bar[]>(
-    () =>
-      (model?.rows ?? []).map((r) => ({
-        t: r.t,
-        segments: [
-          ...(model?.providers ?? []).map((p) => ({
-            key: p,
-            value: r.providers[p] ?? 0,
-            color: providerColor(p),
-          })),
-          { key: 'cancelled', value: r.cancelled, color: CANCELLED_COLOR },
-          { key: 'errors', value: r.errors, color: ERROR_COLOR, min: 1 },
-        ],
-      })),
-    [model],
-  )
-  const rowAt = useMemo(() => new Map((model?.rows ?? []).map((r) => [r.t, r])), [model])
+  const { points, series } = useMemo(() => {
+    const buckets = data?.points ?? []
+    return by === 'status' ? statusSeries(buckets, status) : shareSeries(buckets, by)
+  }, [data, status, by])
 
-  // A failed load is reported (with Retry) by the page's MetricsErrorBanner, not here.
-  if (summary.isError && !data) return null
-
-  const selected = model ? drill.indexIn(model.rows) : null
-  const picked = model && selected !== null ? model.rows[selected] : undefined
-  const { zoomable, grouped } = drillFlags(data?.bucket_seconds)
+  const bucket = data?.bucket_seconds
+  const { zoomable, grouped } = drillFlags(bucket)
+  const pickable = bucket !== undefined && bucket >= PICKABLE_SECONDS
+  const selected = drill.indexIn(points)
+  const picked = selected === null ? undefined : points[selected]
+  const title = TITLES[status]
 
   return (
-    <section className="flex flex-col gap-3.5 rounded-xl border bg-card p-4 md:p-5">
-      <h2 className="text-sm font-semibold">Requests</h2>
+    <Card className="flex flex-col gap-3.5 p-4 md:p-5" aria-busy={summary.isFetching}>
+      <CardHeader title={title} note={bucket && !picked && `${perBucket(bucket)}, ${zone}`}>
+        {type === 'line' && status === '' && (
+          <OptionMenu label="Lines" value={split} options={LINE_VIEWS} onChange={setSplit} />
+        )}
+        <OptionMenu label="Status" value={status} options={STATUS_VIEWS} onChange={onStatus} />
+        <Segmented label="Show as" value={type} options={TYPES} onChange={chartType.set} />
+      </CardHeader>
 
       <DrillBreadcrumb root={drill.rootLabel} items={drill.zoom} onGo={drill.goTo} />
 
-      {/* The tiles above carry the totals and the tooltip names each provider, so the only row
-          left is the one that lets go of a selected bar. */}
-      {picked && data && (
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-          <span className="text-xs text-muted-foreground">
-            {bucketSpan(new Date(picked.t), data.bucket_seconds, zone)}
-          </span>
-          <SelectionChips
-            onClear={drill.clearSelection}
-            onZoom={
-              zoomable
-                ? () => {
-                    drill.zoomInto(picked, data.bucket_seconds)
-                  }
-                : undefined
-            }
-          />
+      {picked && bucket && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" onClick={drill.clearSelection}>
+            {bucketSpan(new Date(picked.t), bucket, zone)}
+            <X aria-label="Clear selection" className="size-3.5 text-muted-foreground" />
+          </Button>
+          {zoomable && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                drill.zoomInto(picked, bucket)
+              }}
+            >
+              Zoom in
+            </Button>
+          )}
         </div>
       )}
 
-      {!model || !data ? (
-        <Skeleton className="h-64 w-full" />
+      {!data || !bucket ? (
+        <TimeChartSkeleton />
       ) : (
         <div
           className={cn(
@@ -103,55 +128,45 @@ export function RequestsChart({ drill, summary, zone }: RequestsView) {
             summary.isPlaceholderData && 'opacity-60',
           )}
         >
-          <SquareHistogram
-            bars={bars}
-            rows={CHART_ROWS}
-            bucketSeconds={data.bucket_seconds}
-            selected={selected}
-            zoomable={zoomable}
-            grouped={grouped}
-            onPick={(i) => {
-              drill.click(model.rows, data.bucket_seconds, i)
-            }}
-            onZoom={(i) => {
-              const row = model.rows[i]
-              if (row) drill.zoomInto(row, data.bucket_seconds)
-            }}
+          <TimeChart
+            label={`${title} ${perBucket(bucket)}`}
+            points={points}
+            series={series}
+            type={type}
+            bucketSeconds={bucket}
+            range={drill.window}
+            live={live}
             zone={zone}
-            label="Requests per interval"
-            formatTick={countTick}
-            describe={(bar) =>
-              `${bucketSpan(new Date(bar.t), data.bucket_seconds, zone)}: ${formatCount(rowAt.get(bar.t)?.total ?? 0)} requests`
+            format={formatCount}
+            axisFormat={(v, top) => (top < 10_000 ? formatCount(v) : countTick(v))}
+            whole
+            selected={selected}
+            onPick={
+              pickable
+                ? (i) => {
+                    drill.click(points, bucket, i)
+                  }
+                : undefined
             }
-            tooltip={(bar) => {
-              const row = rowAt.get(bar.t)
-              if (!row) return null
-              return (
-                <>
-                  {model.providers
-                    .filter((p) => (row.providers[p] ?? 0) > 0)
-                    .map((p) => (
-                      <TipRow
-                        key={p}
-                        label={p}
-                        value={formatCount(row.providers[p] ?? 0)}
-                        color={providerColor(p)}
-                      />
-                    ))}
-                  <TipRow label="errors" value={formatCount(row.errors)} color={ERROR_COLOR} />
-                  <TipRow
-                    label="cancelled"
-                    value={formatCount(row.cancelled)}
-                    color={CANCELLED_COLOR}
-                  />
-                  <TipRow label="Total" value={formatCount(row.total)} />
-                </>
-              )
-            }}
-            empty="No requests in this window"
+            pickHint={
+              grouped
+                ? 'Click to open these days'
+                : bucket === 3600
+                  ? 'Click to see only this hour'
+                  : 'Click to see only this interval'
+            }
+            describe={
+              by === 'status'
+                ? (i) => {
+                    const p = data.points[i]
+                    return p && statusRows(p, status)
+                  }
+                : undefined
+            }
+            empty={`No ${title.toLowerCase()} in this period`}
           />
         </div>
       )}
-    </section>
+    </Card>
   )
 }

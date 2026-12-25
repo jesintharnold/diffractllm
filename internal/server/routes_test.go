@@ -76,3 +76,29 @@ func TestConsoleRoutes(t *testing.T) {
 	code, location, _ := call(http.MethodGet, "/")
 	assert.Equal(t, []any{302, "/ui/"}, []any{code, location})
 }
+
+func TestAdminRefusesOtherSites(t *testing.T) {
+	h, err := (&DiffractLLMServer{logger: zap.NewNop(), config: &config.ServerConfig{}}).routeHandlers()
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		method, site string
+		refused      bool
+	}{
+		{"POST", "cross-site", true}, {"DELETE", "same-site", true},
+		{"POST", "same-origin", false}, {"POST", "", false}, {"GET", "cross-site", false},
+	} {
+		req := httptest.NewRequest(tc.method, "/v1/admin/governance/jobs/none/run", nil)
+		if tc.method == "DELETE" {
+			req.URL.Path = "/v1/admin/budgets/b1"
+		}
+		if tc.site != "" {
+			req.Header.Set("Sec-Fetch-Site", tc.site)
+		}
+		rec := httptest.NewRecorder()
+		func() {
+			defer func() { _ = recover() }() // no store here: only the refusal matters
+			h.ServeHTTP(rec, req)
+		}()
+		assert.Equal(t, tc.refused, rec.Code == http.StatusForbidden, "%s from %q", tc.method, tc.site)
+	}
+}

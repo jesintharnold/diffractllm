@@ -1,260 +1,243 @@
-import { ArrowLeft, Eye, EyeOff, List, Waves } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { ScrollText } from 'lucide-react'
+import { useMemo, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router'
-import { DetailCard, DetailRow, DetailRows, StatTile } from '@/components/detail'
+import { Card, CardHeader } from '@/components/card'
+import { CopyButton } from '@/components/copy-button'
+import { DetailsList } from '@/components/details-list'
+import { EmptyState } from '@/components/empty-state'
+import { InlineAlert } from '@/components/inline-alert'
+import { KpiStrip, type Kpi } from '@/components/kpi-strip'
 import { PageBody } from '@/components/layout/page-body'
 import { PageHeader } from '@/components/layout/page-header'
-import { Swatch } from '@/components/swatch'
+import { Segmented } from '@/components/segmented'
+import { StatusPill } from '@/components/status-pill'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { isNotFound, useRequestDetail, type RequestDetail } from '@/features/requests/api'
 import { useContextNames } from '@/features/requests/detail/context-names'
 import { CostCard } from '@/features/requests/detail/cost'
-import {
-  PILL_TONE,
-  dollars,
-  duration,
-  nanoUSD,
-  reachedProvider,
-  statusPill,
-} from '@/features/requests/detail/format'
+import { DetailsCard } from '@/features/requests/detail/details-card'
+import { RequestPath } from '@/features/requests/detail/path'
 import { PayloadCard } from '@/features/requests/detail/payload'
-import { PipelineCard } from '@/features/requests/detail/pipeline'
+import { SessionCard } from '@/features/requests/detail/session-card'
 import { ToolCallsCard } from '@/features/requests/detail/tools'
-import { FactsCard } from '@/features/requests/detail/side'
-import { formatCount } from '@/lib/format'
-import { providerColor } from '@/lib/provider-colors'
+import { reasonOf, spansOf } from '@/features/requests/detail/trace'
+import { Waterfall } from '@/features/requests/detail/waterfall'
+import { formatCount, formatLatency, formatPercent, formatText, formatUSD } from '@/lib/format'
+import { statusTone } from '@/lib/http-status'
+import { providerLabel } from '@/lib/provider-colors'
 import { formatInZone, useTimezone } from '@/lib/timezone'
-import { cn } from '@/lib/utils'
 
 const LIST = '/observability/requests'
-const TILE = 'rounded-[4px]'
-const dash = <span className="text-muted-foreground">—</span>
+const LABELS = ['Model', 'Latency', 'Tokens', 'Cached input', 'Cost']
+const VIEWS = [
+  { value: 'simple', label: 'Simple' },
+  { value: 'detailed', label: 'Detailed' },
+] as const
 
 // The list the admin came from, filters and page included, so Back returns to the same view.
-function useBackPath(): string {
+function useBack() {
   const state = useLocation().state as { back?: unknown } | null
-  return typeof state?.back === 'string' ? `${LIST}${state.back}` : LIST
+  return {
+    to: typeof state?.back === 'string' ? `${LIST}${state.back}` : LIST,
+    label: 'Requests',
+  }
 }
 
-function Tiles({ d }: { d: RequestDetail }) {
-  const reached = reachedProvider(d)
-  const { tokens } = d
-  const billed = tokens.billed ?? 0
-  const split = [
-    `${(tokens.input ?? 0).toLocaleString('en-US')} in`,
-    (tokens.cached_input ?? 0) > 0 &&
-      `${(tokens.cached_input ?? 0).toLocaleString('en-US')} cached`,
-    `${(tokens.output ?? 0).toLocaleString('en-US')} out`,
+function numbers(d: RequestDetail): Kpi[] {
+  const { input = 0, output = 0, cached_input: cached = 0, billed = 0 } = d.tokens
+  return [
+    {
+      label: 'Model',
+      value: d.model.model ?? d.model.requested,
+      detail: d.model.provider ? providerLabel(d.model.provider) : 'No provider was called',
+    },
+    {
+      label: 'Latency',
+      value: formatText(formatLatency(d.latency_ms)),
+      detail: d.model.stream ? 'Streamed' : 'Not streamed',
+    },
+    {
+      label: 'Tokens',
+      value: billed > 0 ? formatCount(billed) : undefined,
+      detail: billed > 0 ? `${formatCount(input)} in, ${formatCount(output)} out` : undefined,
+    },
+    {
+      label: 'Cached input',
+      value: input > 0 ? formatCount(cached) : undefined,
+      detail:
+        input > 0
+          ? `${formatText(formatPercent(Math.min(cached / input, 1)))} of input`
+          : undefined,
+    },
+    {
+      label: 'Cost',
+      value: formatUSD(d.cost.total_usd).value,
+      detail:
+        d.cost.total_usd > 0 && billed > 0
+          ? `${formatUSD((d.cost.total_usd / billed) * 1e6).value} per 1M tokens`
+          : d.cost.total_usd > 0
+            ? undefined
+            : 'Nothing billed',
+    },
   ]
-    .filter(Boolean)
-    .join(' · ')
-
-  return (
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      <StatTile
-        className={TILE}
-        label="Asked for"
-        value={d.model.requested ?? dash}
-        sub={`POST ${d.endpoint}`}
-      />
-      <StatTile
-        className={TILE}
-        label="Served by"
-        value={
-          d.model.provider ? (
-            <span className="flex items-center gap-2">
-              <Swatch color={providerColor(d.model.provider)} className="size-2.5" />
-              {d.model.provider}
-            </span>
-          ) : (
-            dash
-          )
-        }
-        sub={
-          d.model.provider
-            ? [
-                d.model.upstream ?? d.model.model,
-                d.context.credential && `credential ${d.context.credential}`,
-              ]
-                .filter(Boolean)
-                .join(' · ')
-            : 'never reached a provider'
-        }
-      />
-      <StatTile
-        className={TILE}
-        label="Tokens"
-        value={billed > 0 ? formatCount(billed) : dash}
-        sub={billed > 0 ? split : reached ? 'no usage reported' : 'nothing was sent upstream'}
-      />
-      <StatTile
-        className={TILE}
-        label="Cost"
-        value={dollars(d.cost.total_usd)}
-        sub={d.cost.total_usd > 0 ? `${nanoUSD(d.cost.total_usd)} nano-USD` : 'nothing billed'}
-      />
-    </div>
-  )
 }
 
-function ErrorCard({ error }: { error: NonNullable<RequestDetail['error']> }) {
-  return (
-    <DetailCard title="Error" className={cn('gap-2.5 p-4', TILE, 'border-destructive/40')}>
-      <DetailRows>
-        {error.code && <DetailRow label="code">{error.code}</DetailRow>}
-        {error.category && <DetailRow label="category">{error.category}</DetailRow>}
-      </DetailRows>
-      {error.message && <p className="text-xs leading-[18px]">{error.message}</p>}
-    </DetailCard>
-  )
-}
-
-function Chip({ children, className }: { children: ReactNode; className?: string }) {
-  return (
-    <span
-      className={cn(
-        'flex items-center gap-1.5 rounded-[2px] border px-2.5 py-1 text-[11px] font-medium',
-        className,
-      )}
-    >
-      {children}
-    </span>
-  )
-}
-
-function Missing({ id, back, error }: { id: string; back: string; error: Error | null }) {
+function Loading() {
   return (
     <>
-      <PageHeader title={id || 'Request'} titleClassName="font-mono" />
-      <PageBody>
-        <Link
-          to={back}
-          className="flex w-fit items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="size-[13px]" />
-          Requests
-        </Link>
-        <p className="rounded-[4px] border bg-card p-6 text-sm text-muted-foreground">
-          {error && !isNotFound(error)
-            ? `Could not load this request: ${error.message}`
-            : 'This request was not found. It may not have been written yet, or it was removed when its retention ended.'}
-        </p>
-      </PageBody>
+      <KpiStrip label="Request" loading items={LABELS.map((label) => ({ label }))} />
+      <Card className="flex flex-col gap-4 p-4" aria-busy>
+        <CardHeader title="Request path" />
+        <div className="grid grid-cols-2 gap-6 pb-14 sm:grid-cols-3 lg:grid-cols-6">
+          {LABELS.concat('Provider').map((label) => (
+            <Skeleton key={label} className="h-[92px] rounded-lg" />
+          ))}
+        </div>
+      </Card>
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <Card className="flex flex-col gap-3.5 p-[18px]">
+          <CardHeader title="Cost" />
+          <DetailsList
+            loading
+            items={['Input', 'Cached input', 'Output', 'Total'].map((label) => ({
+              label,
+              value: '',
+            }))}
+          />
+        </Card>
+        <Card className="flex flex-col gap-3.5 p-[18px]">
+          <CardHeader title="Details" />
+          <DetailsList
+            loading
+            items={[
+              'Key',
+              'Client request ID',
+              'Endpoint',
+              'Requested model',
+              'Provider model',
+            ].map((label) => ({ label, value: '' }))}
+          />
+        </Card>
+      </div>
     </>
   )
 }
 
-// 08.2 · one request: what was asked, who served it, where the time went, what it cost, and the
-// bodies when the admin asks for them.
+function Shown({ detail: d }: { detail: RequestDetail }) {
+  const names = useContextNames(d)
+  const spans = useMemo(() => spansOf(d), [d])
+  const [view, setView] = useState<(typeof VIEWS)[number]['value']>('simple')
+  const calls = d.tool_calls ?? []
+  return (
+    <>
+      <KpiStrip label="Request" items={numbers(d)} />
+      {d.error && (
+        <InlineAlert tone="bad" title={reasonOf(d)}>
+          {d.error.message}
+        </InlineAlert>
+      )}
+      <Card className="@container flex flex-col gap-3 p-4">
+        <CardHeader title="Request path">
+          {spans.length > 0 && (
+            <Segmented
+              fill
+              className="w-[176px]"
+              label="Request path"
+              value={view}
+              options={VIEWS}
+              onChange={setView}
+            />
+          )}
+        </CardHeader>
+        {spans.length === 0 ? (
+          <p className="pb-2 text-sm text-muted-foreground">
+            No times were recorded for this request.
+          </p>
+        ) : view === 'simple' ? (
+          <RequestPath detail={d} spans={spans} names={names} />
+        ) : (
+          <Waterfall detail={d} spans={spans} names={names} />
+        )}
+      </Card>
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="flex min-w-0 flex-col gap-4">
+          {d.session ? (
+            <div className="grid gap-4 xl:grid-cols-2">
+              <SessionCard detail={d} session={d.session} />
+              <CostCard detail={d} />
+            </div>
+          ) : (
+            <CostCard detail={d} />
+          )}
+          {calls.length > 0 && <ToolCallsCard calls={calls} />}
+          <PayloadCard detail={d} />
+        </div>
+        <DetailsCard detail={d} names={names} />
+      </div>
+    </>
+  )
+}
+
+// 08.2 · one request: where it went, how long each step took, what it cost, and its bodies on demand.
 export default function RequestPage() {
   const { id = '' } = useParams()
   const request = useRequestDetail(id)
-  const names = useContextNames(request.data)
-  const back = useBackPath()
+  const back = useBack()
   const { zone } = useTimezone()
-  const [showPayload, setShowPayload] = useState(false)
-  const payloadRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (showPayload) payloadRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }, [showPayload])
-
   const d = request.data
-  if (request.isPending) {
-    return (
-      <>
-        <PageHeader title="Request" />
-        <PageBody>
-          <Skeleton className="h-[102px] w-full" />
-          <Skeleton className="h-72 w-full" />
-        </PageBody>
-      </>
-    )
-  }
-  if (!d) return <Missing id={id} back={back} error={request.error} />
-
-  const pill = statusPill(d)
-  const hasPayload = d.payload_state !== 'none'
-
   return (
     <>
       <PageHeader
-        title={d.id}
-        titleClassName="font-mono text-base"
-        icon={
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-[4px] border bg-card">
-            <List className="size-[18px] text-muted-foreground" />
-          </span>
-        }
+        title={d?.id ?? id}
+        titleClassName="font-mono text-md"
+        icon={<ScrollText className="size-4" />}
+        back={back}
         badges={
-          <>
-            <Chip className={PILL_TONE[pill.tone]}>{pill.text}</Chip>
-            {d.model.stream && (
-              <Chip className="bg-foreground/5">
-                <Waves className="size-3 text-muted-foreground" />
-                Streamed
-              </Chip>
-            )}
-          </>
+          d && (
+            <>
+              <CopyButton label="Copy request ID" of={() => document.querySelector('h1')} />
+              {d.result === 'client_abort' ? (
+                <StatusPill tone="neutral">Cancelled</StatusPill>
+              ) : (
+                <StatusPill tone={statusTone(d.http_status)} className="font-mono">
+                  {d.http_status}
+                </StatusPill>
+              )}
+            </>
+          )
         }
-        actions={
-          <Button
-            variant="outline"
-            disabled={!hasPayload}
-            title={hasPayload ? undefined : 'No body was kept for this request'}
-            onClick={() => {
-              setShowPayload(!showPayload)
-            }}
-          >
-            {showPayload ? <EyeOff /> : <Eye />}
-            {showPayload ? 'Hide payload' : 'Show payload'}
-          </Button>
-        }
+        aside={d && formatInZone(new Date(d.started_at), zone, 'MMM d, yyyy, HH:mm:ss.SSS')}
       />
       <PageBody>
-        <div className="flex items-center gap-3 text-xs">
-          <Link
-            to={back}
-            className="flex items-center gap-1.5 text-muted-foreground hover:text-foreground"
+        {d ? (
+          <Shown key={d.id} detail={d} />
+        ) : isNotFound(request.error) ? (
+          <Card>
+            <EmptyState
+              icon={ScrollText}
+              title="This request is not in the log"
+              action={
+                <Button variant="outline" asChild>
+                  <Link to={back.to}>View requests</Link>
+                </Button>
+              }
+            >
+              It is not written yet, or it was deleted when its time to keep it ended.
+            </EmptyState>
+          </Card>
+        ) : request.isError ? (
+          <InlineAlert
+            tone="bad"
+            title="The request did not load"
+            retrying={request.isFetching}
+            onRetry={() => void request.refetch()}
           >
-            <ArrowLeft className="size-[13px]" />
-            Requests
-          </Link>
-          <span className="flex-1" />
-          <span className="text-right font-mono text-muted-foreground">
-            {formatInZone(new Date(d.started_at), zone, 'MMM dd, HH:mm:ss.SSS')} ·{' '}
-            {duration(d.latency_ms)} total
-            {d.request_id && ` · request id ${d.request_id}`}
-          </span>
-        </div>
-
-        <Tiles d={d} />
-
-        {/* The facts sit on the left from lg up; on a narrow screen they follow the pipeline. */}
-        <div className="grid items-start gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
-          <div className="flex min-w-0 flex-col gap-4 lg:order-2">
-            {d.error && <ErrorCard error={d.error} />}
-            {/* Each card is only as wide as its content needs; neither is stretched across the column. */}
-            <div className="w-full max-w-[640px]">
-              <PipelineCard detail={d} />
-            </div>
-            <div className="w-full max-w-[460px]">
-              <CostCard detail={d} />
-            </div>
-            <div className="w-full max-w-[560px]">
-              <ToolCallsCard detail={d} />
-            </div>
-            {showPayload && (
-              <div ref={payloadRef} className="scroll-mt-20">
-                <PayloadCard detail={d} />
-              </div>
-            )}
-          </div>
-          <div className="lg:order-1">
-            <FactsCard detail={d} names={names} />
-          </div>
-        </div>
+            {request.error.message}
+          </InlineAlert>
+        ) : (
+          <Loading />
+        )}
       </PageBody>
     </>
   )

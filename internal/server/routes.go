@@ -61,7 +61,7 @@ func (ds *DiffractLLMServer) routeHandlers() (http.Handler, error) {
 	router.GET("/v1/info", ds.handleInfo)
 
 	// ---- START OF ADMIN HANDLERS ----
-	admin := router.Group("/v1/admin")
+	admin := router.Group("/v1/admin", refuseCrossOrigin(http.NewCrossOriginProtection()))
 
 	admin.GET("/stats", ds.handleStats)
 	admin.POST("/sync/catalog", ds.handleModelCatalog)

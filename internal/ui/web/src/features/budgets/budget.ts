@@ -1,9 +1,15 @@
+import { addDays } from 'date-fns'
 import type { Budget } from '@/features/budgets/api'
+import { atTime } from '@/lib/expiry'
 import { formatUSD } from '@/lib/format'
+import { formatInZone, utcToZoned } from '@/lib/timezone'
 
 // Budget money is nano-USD end to end; only the display divides.
 export const toUSD = (nano: number) => nano / 1e9
 export const money = (nano: number) => formatUSD(toUSD(nano)).value
+
+// A limit reads without empty cents: "$500", "$99.50".
+export const limitMoney = (nano: number) => money(nano).replace(/\.00$/, '')
 
 // Dollars typed by a person → nano-USD, or null unless it is a positive amount of at most four decimals.
 export function parseUSD(text: string): number | null {
@@ -47,6 +53,12 @@ const PERIODS: Record<string, [label: string, unit: string]> = {
 export const periodLabel = (duration: string) => PERIODS[duration.toLowerCase()]?.[0] ?? duration
 export const periodUnit = (duration: string) => PERIODS[duration.toLowerCase()]?.[1] ?? duration
 
+// "a day" · "every 6 hours", after an amount: "$500 a day".
+export function perWindow(duration: string): string {
+  const unit = PERIODS[duration.toLowerCase()]?.[1]
+  return unit ? `a ${unit}` : windowName(duration).toLowerCase()
+}
+
 // "24 h" up to two days, then "7 days".
 export function windowLength(seconds: number): string {
   const hours = seconds / 3600
@@ -86,10 +98,10 @@ export interface WindowDraft {
 }
 
 export const WINDOW_OPTIONS = [
-  ['daily', 'Daily'],
-  ['weekly', 'Weekly'],
-  ['monthly', 'Monthly'],
-  ['custom', 'Custom'],
+  { value: 'daily', label: 'Daily' },
+  { value: 'weekly', label: 'Weekly' },
+  { value: 'monthly', label: 'Monthly' },
+  { value: 'custom', label: 'Custom' },
 ] as const
 
 const PRESET_VALUE = { daily: '1D', weekly: '1W', monthly: '1M' } as const
@@ -118,17 +130,42 @@ export function durationOf(draft: WindowDraft): string | null {
   return hours >= 1 && hours <= MAX_WINDOW_HOURS ? `${String(count)}${draft.unit}` : null
 }
 
-export function windowHint(draft: WindowDraft, started?: string): string {
-  if (started) return `Changing the window applies to the current one, which started ${started}.`
-  if (draft.kind === 'custom') {
-    const duration = durationOf(draft)
-    const seconds = duration ? windowSeconds(duration) : null
-    return seconds
-      ? `Resets every ${windowLength(seconds)}, starting when the budget is created.`
-      : 'Between 1 hour and 365 days.'
-  }
-  const seconds = windowSeconds(PRESET_VALUE[draft.kind]) ?? 0
-  return `Starts when the budget is created, then resets every ${windowLength(seconds)}.`
+// When a new budget resets for the first time: on the next round day, or one full window from now.
+// The server takes the start of the window, so a round day starts it a little in the past.
+export function firstResets(kind: WindowKind, zone: string, now = new Date()) {
+  if (kind === 'custom') return []
+  const seconds = windowSeconds(PRESET_VALUE[kind]) ?? 0
+  const today = utcToZoned(now, zone).day
+  const days = { daily: 1, weekly: (8 - today.getDay()) % 7 || 7, monthly: 30 }[kind]
+  const at = atTime(addDays(today, days), '00:00', zone)
+  return [
+    {
+      value: new Date(at.getTime() - seconds * 1000).toISOString(),
+      label: kind === 'daily' ? 'Tomorrow, 00:00' : formatInZone(at, zone, 'EEE, MMM d, HH:mm'),
+    },
+    { value: 'full', label: `In ${windowLength(seconds).replace(' h', ' hours')}` },
+  ]
+}
+
+// "Every day at 01:00" · "Every Monday at 01:00" · "Every 30 days"
+export function resetRhythm(b: Budget, zone: string): string {
+  const seconds = windowSeconds(b.budget_duration)
+  if (seconds === null) return b.budget_duration
+  const at = new Date(new Date(b.last_budget_refresh_at).getTime() + seconds * 1000)
+  if (seconds === 86_400) return `Every day at ${formatInZone(at, zone, 'HH:mm')}`
+  if (seconds === 604_800) return `Every ${formatInZone(at, zone, "EEEE 'at' HH:mm")}`
+  return `Every ${windowLength(seconds).replace(' h', ' hours')}`
+}
+
+// When the limit is reached if the spending goes on as it did in this window; null when it resets first.
+// The first tenth of a window says too little.
+export function usedUpAt(b: Budget, now = Date.now()): number | null {
+  const start = new Date(b.last_budget_refresh_at).getTime()
+  const end = resetAt(b)
+  const ratio = usedRatio(b)
+  if (end === null || ratio <= 0 || ratio >= 1 || now - start < (end - start) / 10) return null
+  const at = start + (now - start) / ratio
+  return at < end ? at : null
 }
 
 // ---------- how a budget is doing ----------
@@ -146,29 +183,10 @@ export type LimitState = 'ok' | 'near' | 'reached'
 export const limitState = (ratio: number): LimitState =>
   ratio >= 1 ? 'reached' : ratio >= NEAR_LIMIT ? 'near' : 'ok'
 
-export const STATE_BG: Record<LimitState, string> = {
-  ok: 'bg-success',
-  near: 'bg-warning',
-  reached: 'bg-destructive',
-}
-
-export const STATE_TEXT: Record<LimitState, string> = {
-  ok: 'text-success',
-  near: 'text-warning',
-  reached: 'text-destructive',
-}
-
-// The chip next to a budget's name.
-export function statusLabel(b: Budget): string {
-  const state = limitState(usedRatio(b))
-  if (state === 'ok') return 'On track'
-  if (state === 'near') return 'Near limit'
-  return isEnforced(b) ? 'Limit reached' : 'Over limit'
-}
-
-// 99.6% stays "99%": 100% is only shown once the limit is really reached.
+// 99.6% stays "99%": 100% is only shown once the limit is really reached. A little is not "0%".
 export function percent(ratio: number): string {
   const rounded = Math.round(ratio * 100)
+  if (ratio > 0 && rounded === 0) return '<1%'
   return `${String(ratio < 1 ? Math.min(rounded, 99) : rounded)}%`
 }
 
@@ -184,12 +202,6 @@ function windowBounds(b: Budget): { start: number; length: number } | null {
 export function resetAt(b: Budget): number | null {
   const w = windowBounds(b)
   return w ? w.start + w.length : null
-}
-
-// How far through the window it is, 0 to 1.
-export function elapsedRatio(b: Budget, now = Date.now()): number | null {
-  const w = windowBounds(b)
-  return w ? Math.min(Math.max((now - w.start) / w.length, 0), 1) : null
 }
 
 // "11 h 24 m" · "3 d 4 h" · "<1 m"
@@ -210,13 +222,13 @@ export function resetsIn(b: Budget, now = Date.now()): string {
   return end - now <= 0 ? 'now' : `in ${span(end - now)}`
 }
 
-// The coarse form for a table cell: "in 4 d" · "in 11 h" · "in 42 m".
+// The coarse form for a table cell: "in 4 days" · "in 11 h" · "in 42 m".
 export function resetsSoon(b: Budget, now = Date.now()): string {
   const end = resetAt(b)
   if (end === null) return '—'
   const minutes = Math.floor((end - now) / 60_000)
   if (end - now <= 0) return 'now'
-  if (minutes >= 2880) return `in ${String(Math.floor(minutes / 1440))} d`
+  if (minutes >= 2880) return `in ${String(Math.floor(minutes / 1440))} days`
   if (minutes >= 60) return `in ${String(Math.floor(minutes / 60))} h`
   return `in ${String(Math.max(minutes, 1))} m`
 }

@@ -1,5 +1,5 @@
 import { TZDate } from '@date-fns/tz'
-import { differenceInCalendarDays, format, isValid, parse } from 'date-fns'
+import { differenceInCalendarDays, format } from 'date-fns'
 import { createContext, useContext } from 'react'
 
 // Display timezone. The server only ever sees UTC; the zone decides how times are shown and
@@ -72,7 +72,9 @@ export function utcToZoned(
 
 // "06:30:00" + "PM" → "18:30:00"; null when the typed time is not a valid hh:mm:ss.
 export function to24Hour(time: string, meridiem: Meridiem): string | null {
-  if (!/^\d{1,2}:\d{2}:\d{2}$/.test(time)) return null
-  const parsed = parse(`${time} ${meridiem}`, 'hh:mm:ss a', new Date(2000, 0, 1))
-  return isValid(parsed) ? format(parsed, 'HH:mm:ss') : null
+  const [, h = '', m = '', s = ''] = /^(\d{1,2}):([0-5]\d):([0-5]\d)$/.exec(time) ?? []
+  const hour = Number(h)
+  if (hour < 1 || hour > 12) return null
+  const hours = (hour % 12) + (meridiem === 'PM' ? 12 : 0)
+  return `${String(hours).padStart(2, '0')}:${m}:${s}`
 }

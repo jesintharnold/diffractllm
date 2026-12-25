@@ -1,7 +1,8 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query'
 import { API } from '@/app/endpoints'
 import { CATALOG_KEY, type CatalogModel } from '@/features/catalog/api'
-import { apiGet, apiSend } from '@/lib/api'
+import { apiDelete, apiGet, apiSend } from '@/lib/api'
+import { useWrite } from '@/lib/use-write'
 
 // Prices are per token, keyed by core.Pricing's json names; absent = not set.
 export type PricingFields = Record<string, number | undefined>
@@ -40,21 +41,6 @@ export function useOverrides() {
   })
 }
 
-export interface VirtualKey {
-  id: string
-  display_prefix: string
-  client_id: string
-}
-
-export function useVirtualKeys() {
-  return useQuery({
-    queryKey: ['governance', 'virtual-keys'],
-    queryFn: ({ signal }) =>
-      apiGet<{ virtual_keys: VirtualKey[] }>(API.admin.virtualKeys, undefined, signal),
-    select: (d) => d.virtual_keys,
-  })
-}
-
 export interface ModelOption {
   model_name: string
   model_type: string
@@ -81,40 +67,37 @@ export function useModelSearch(q: string, provider: string, enabled: boolean) {
   })
 }
 
-// A model's base price on each configured provider, from the catalog listing (which already
-// carries `pricing`); q matches by substring, so keep the exact name only.
-export function useBasePrices(modelName: string, modelType: string) {
-  return useQuery({
-    queryKey: [...CATALOG_KEY, 'base', modelName, modelType],
-    queryFn: ({ signal }) =>
-      apiGet<{ models: CatalogModel[] }>(
-        API.admin.catalog.models,
-        { q: modelName, type: modelType, limit: 100 },
-        signal,
-      ),
-    select: (d) => d.models.filter((m) => m.model_name === modelName && m.pricing),
-    enabled: modelName !== '' && modelType !== '',
-  })
-}
-
-function useOverrideMutation<V>(fn: (v: V) => Promise<unknown>) {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: fn,
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: OVERRIDES_KEY })
-    },
+// The base prices of some models, one entry per provider that has the model, in the order asked. The
+// server matches by substring, so only the exact name is kept.
+export function useBasePrices(models: ModelOption[]) {
+  return useQueries({
+    queries: models.map(({ model_name, model_type }) => ({
+      queryKey: [...CATALOG_KEY, 'base', model_name, model_type],
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        apiGet<{ models: CatalogModel[] }>(
+          API.admin.catalog.models,
+          { q: model_name, type: model_type, limit: 100 },
+          signal,
+        ),
+      select: (d: { models: CatalogModel[] }) =>
+        d.models.filter((m) => m.model_name === model_name && m.pricing),
+    })),
   })
 }
 
 export const useCreateOverride = () =>
-  useOverrideMutation((req: OverrideRequest) => apiSend<Override>('POST', API.admin.pricing.overrides, req))
+  useWrite(
+    (req: OverrideRequest) => apiSend<Override>('POST', API.admin.pricing.overrides, req),
+    [OVERRIDES_KEY],
+  )
 
 // The server's update takes the prices only; name, model and scope are fixed once created.
 export const useUpdateOverride = () =>
-  useOverrideMutation(({ id, pricing }: { id: string; pricing: PricingFields }) =>
-    apiSend<Override>('PUT', API.admin.pricing.override(id), pricing),
+  useWrite(
+    ({ id, pricing }: { id: string; pricing: PricingFields }) =>
+      apiSend<Override>('PUT', API.admin.pricing.override(id), pricing),
+    [OVERRIDES_KEY],
   )
 
 export const useDeleteOverride = () =>
-  useOverrideMutation((id: string) => apiSend<undefined>('DELETE', API.admin.pricing.override(id)))
+  useWrite((id: string) => apiDelete(API.admin.pricing.override(id)), [OVERRIDES_KEY])

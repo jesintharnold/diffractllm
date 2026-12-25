@@ -59,6 +59,8 @@ func TestOverviewTiles(t *testing.T) {
 
 	assert.Equal(t, int64(6), tiles.Requests)
 	assert.Equal(t, int64(2), tiles.Errors) // upstream 502 + rejected 401
+	assert.Equal(t, int64(1), tiles.ClientErrors)
+	assert.Equal(t, int64(1), tiles.ServerErrors)
 	assert.Equal(t, int64(1), tiles.Cancelled)
 	assert.InDelta(t, 2.0/6, tiles.ErrorRate, 1e-9)
 	assert.Equal(t, int64(5*2186), tiles.TotalTokens) // billed = in + out, five requests with usage
@@ -86,16 +88,21 @@ func TestRequestSummaryPicksTheBucketFromTheRange(t *testing.T) {
 	assert.Equal(t, 600.0, s.BucketSeconds) // 2h -> 10 minute bars
 	require.Len(t, s.Points, 12)
 	assert.Equal(t, t0, s.Points[0].T)
-	assert.Equal(t, []ProviderCount{{"azure", 1}, {"openai", 2}}, s.Points[0].Providers)
+	assert.Equal(t, []ProviderCount{{"azure", 1, 0, 0}, {"openai", 2, 0, 0}}, s.Points[0].Providers)
+	assert.Equal(t, []ModelCount{{"gpt-4o", 3, 0, 0}}, s.Points[0].Models)
+	assert.Equal(t, []StatusCount{{200, 3}}, s.Points[0].Statuses)
 	assert.Zero(t, s.Points[0].Errors)
 
 	assert.Equal(t, t0.Add(30*time.Minute), s.Points[3].T)
 	assert.Equal(t, int64(2), s.Points[3].Errors)
 	assert.Equal(t, int64(1), s.Points[3].Cancelled)
-	assert.Empty(t, s.Points[3].Providers)
+	// The 401 never reached a provider; the cancelled request has no status of its own.
+	assert.Equal(t, []ProviderCount{{"azure", 0, 0, 1}, {"openai", 0, 1, 0}}, s.Points[3].Providers)
+	assert.Equal(t, []ModelCount{{"gpt-4o", 0, 1, 1}}, s.Points[3].Models)
+	assert.Equal(t, []StatusCount{{401, 1}, {502, 1}}, s.Points[3].Statuses)
 
-	assert.NotNil(t, s.Points[1].Providers) // [] in JSON, not null
-	assert.Empty(t, s.Points[1].Providers)
+	empty := TimePoint{T: t0.Add(10 * time.Minute), Statuses: []StatusCount{}, Providers: []ProviderCount{}, Models: []ModelCount{}}
+	assert.Equal(t, empty, s.Points[1], "[] in JSON, not null")
 }
 
 // Bars sit on clock minutes even when the range starts mid-minute; the first one is partial.
@@ -107,9 +114,9 @@ func TestRequestSummaryAlignsBarsToTheClock(t *testing.T) {
 
 	assert.Equal(t, 60.0, s.BucketSeconds)
 	require.Len(t, s.Points, 61)
-	assert.Equal(t, t0.Add(time.Minute), s.Points[0].T)                    // 10:01
-	assert.Empty(t, s.Points[0].Providers)                                 // e1 at 10:01:00 is before from
-	assert.Equal(t, []ProviderCount{{"openai", 1}}, s.Points[1].Providers) // e2 at 10:02
+	assert.Equal(t, t0.Add(time.Minute), s.Points[0].T)                          // 10:01
+	assert.Empty(t, s.Points[0].Providers)                                       // e1 at 10:01:00 is before from
+	assert.Equal(t, []ProviderCount{{"openai", 1, 0, 0}}, s.Points[1].Providers) // e2 at 10:02
 	assert.Equal(t, from.Add(time.Hour), s.To)
 }
 
@@ -141,6 +148,11 @@ func TestRequestLogsPageNewestFirst(t *testing.T) {
 	assert.Equal(t, int64(902), r.OutputTokens)
 	assert.InDelta(t, 0.0015, r.CostUSD, 1e-12)
 	assert.Equal(t, "acme", r.ClientID)
+
+	page, err = m.GetRequestLogsByTime(context.Background(), t0, t0.Add(time.Hour), 50, 2, RequestFilter{})
+	require.NoError(t, err)
+	assert.Empty(t, page.Rows)
+	assert.Equal(t, int64(6), page.Total, "a page past the end still knows the total")
 }
 
 func TestRequestLogsFilter(t *testing.T) {
@@ -158,6 +170,8 @@ func TestRequestLogsFilter(t *testing.T) {
 
 	// Status uses the meanings the tiles count: a rejection is an error, an abort is not.
 	assert.Equal(t, []string{"e5", "e4"}, ids(RequestFilter{Status: StatusError}))
+	assert.Equal(t, []string{"e5"}, ids(RequestFilter{Status: StatusClientError}))
+	assert.Equal(t, []string{"e4"}, ids(RequestFilter{Status: StatusServerError}))
 	assert.Equal(t, []string{"e6"}, ids(RequestFilter{Status: StatusCancelled}))
 	assert.Equal(t, []string{"e3", "e2", "e1"}, ids(RequestFilter{Status: StatusSuccess}))
 
@@ -530,4 +544,59 @@ func TestRequestDetailReturnsToolCalls(t *testing.T) {
 	d, err = newTestEngine(store, 10).GetRequestDetailByID(context.Background(), "t2")
 	require.NoError(t, err)
 	assert.Empty(t, d.ToolCalls)
+}
+
+// The same session id under another key, or without a key, is another session.
+func TestSessionInDetailAndLog(t *testing.T) {
+	store := newTestStore(t)
+	ctx := context.Background()
+	event := func(id, key, model, credential, affinity string, at time.Duration, status int) *MetricEvent {
+		result := ResultOK
+		if status >= 400 {
+			result = ResultUpstreamError
+		}
+		e := seedEvent(id, at, result, status, time.Second, "openai")
+		e.Governance.VirtualKeyID, e.LLM.RequestedModel, e.GatewayPod = key, model, "pod-1"
+		e.Routing = &EventRouting{CredentialID: credential, CredentialName: credential,
+			SessionID: "s/1 ?", Affinity: affinity, AffinitySource: "X-Session-Id"}
+		return e
+	}
+	require.NoError(t, store.Write(ctx, []*MetricEvent{
+		event("a1", "k1", "gpt-4o", "prod-3", "new", 0, 200),
+		event("a2", "k1", "gpt-4o", "prod-3", "hit", time.Minute, 502),
+		event("a3", "k1", "mini", "other", "new", 90*time.Second, 200), // a model has its own binding
+		event("a4", "k1", "gpt-4o", "prod-2", "rebound", 2*time.Minute, 200),
+		event("b1", "k2", "gpt-4o", "prod-9", "new", time.Minute, 200),
+		event("n1", "", "gpt-4o", "prod-9", "new", time.Minute, 200),
+		seedEvent("none", 0, ResultRejected, 401, time.Second, ""),
+	}))
+	m := newTestEngine(store, 10)
+
+	d, err := m.GetRequestDetailByID(ctx, "a4")
+	require.NoError(t, err)
+	assert.Equal(t, "pod-1", d.Pod)
+	s := d.Session
+	require.NotNil(t, s)
+	assert.Equal(t, []string{"s/1 ?", "rebound", "X-Session-Id"}, []string{s.ID, s.Affinity, s.Source})
+	d, err = m.GetRequestDetailByID(ctx, "none")
+	require.NoError(t, err)
+	assert.Nil(t, d.Session)
+
+	log := func(session string, offset, limit int) *RequestLogPage {
+		page, err := m.GetRequestLogsByTime(ctx, t0, t0.Add(time.Hour), offset, limit, RequestFilter{Session: session})
+		require.NoError(t, err)
+		return page
+	}
+	page := log("a1", 0, 3)
+	assert.Equal(t, int64(4), page.Total)
+	require.Len(t, page.Rows, 3)
+	row := page.Rows[0]
+	assert.Equal(t, []string{"a4", "prod-2", "pod-1", "s/1 ?", "rebound"},
+		[]string{row.ID, row.Credential, row.Pod, row.SessionID, row.Affinity})
+	assert.Equal(t, int64(512), row.CachedTokens)
+	assert.Equal(t, "a1", log("a4", 3, 3).Rows[0].ID)
+	assert.Equal(t, int64(1), log("b1", 0, 10).Total)
+	assert.Equal(t, int64(1), log("n1", 0, 10).Total)
+	assert.Empty(t, log("none", 0, 10).Rows, "no session")
+	assert.Empty(t, log("missing", 0, 10).Rows, "no such request")
 }

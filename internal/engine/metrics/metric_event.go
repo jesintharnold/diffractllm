@@ -110,6 +110,7 @@ type MetricEvent struct {
 	SchemaVersion int    `json:"schema_version"`
 	ID            string `json:"id"`
 	RequestID     string `json:"request_id,omitempty"`
+	GatewayPod    string `json:"gateway_pod,omitempty"` // also on requests that never reached routing
 
 	Kind            EventKind         `json:"kind"`
 	RequestKind     kinds.RequestKind `json:"request_kind"` // chat | embedding | speech | … — set by the route

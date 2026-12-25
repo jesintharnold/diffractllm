@@ -20,6 +20,8 @@ var (
 type OverviewTiles struct {
 	Requests     int64   `json:"requests"`
 	Errors       int64   `json:"errors"`
+	ClientErrors int64   `json:"client_errors"` // failed with a 4xx status
+	ServerErrors int64   `json:"server_errors"` // every other failure, so the two add up to errors
 	Cancelled    int64   `json:"cancelled"`
 	ErrorRate    float64 `json:"error_rate"` // errors / requests, 0..1
 	P95LatencyMS float64 `json:"p95_latency_ms"`
@@ -35,16 +37,33 @@ type TimeSummary struct {
 	Points        []TimePoint `json:"points"`
 }
 
+// TimePoint is one bar. Providers and Models leave out requests that ended before routing.
 type TimePoint struct {
 	T         time.Time       `json:"t"`
 	Errors    int64           `json:"errors"`
 	Cancelled int64           `json:"cancelled"`
+	Statuses  []StatusCount   `json:"statuses"` // finished requests; cancelled ones are only in Cancelled
 	Providers []ProviderCount `json:"providers"`
+	Models    []ModelCount    `json:"models"`
+}
+
+type StatusCount struct {
+	Status int   `json:"status"`
+	Count  int64 `json:"count"`
 }
 
 type ProviderCount struct {
-	Provider string `json:"provider"`
-	Success  int64  `json:"success"`
+	Provider  string `json:"provider"`
+	Success   int64  `json:"success"`
+	Errors    int64  `json:"errors"`
+	Cancelled int64  `json:"cancelled"`
+}
+
+type ModelCount struct {
+	Model     string `json:"model"`
+	Success   int64  `json:"success"`
+	Errors    int64  `json:"errors"`
+	Cancelled int64  `json:"cancelled"`
 }
 
 type RequestLogPage struct {
@@ -66,6 +85,13 @@ type RequestLogRow struct {
 	HTTPStatus   int       `json:"http_status"`
 	Result       string    `json:"result"`
 	ClientID     string    `json:"client_id"`
+
+	CachedTokens   int64  `json:"cached_input_tokens"` // part of InputTokens
+	Credential     string `json:"credential,omitempty"`
+	Pod            string `json:"pod,omitempty"`
+	SessionID      string `json:"session_id,omitempty"`
+	Affinity       string `json:"affinity,omitempty"`
+	AffinityReason string `json:"affinity_reason,omitempty"`
 }
 
 type RequestDetail struct {
@@ -85,6 +111,8 @@ type RequestDetail struct {
 	Tokens   DetailTokens   `json:"tokens"`
 	Context  DetailContext  `json:"context"`
 	Upstream DetailUpstream `json:"upstream"`
+	Session  *DetailSession `json:"session,omitempty"` // nil when the client sent no session id
+	Pod      string         `json:"pod,omitempty"`
 	Pipeline []EventStage   `json:"pipeline,omitempty"`
 	Cost     DetailCost     `json:"cost"`
 
@@ -126,6 +154,14 @@ type DetailContext struct {
 	RoutingMode  string `json:"routing_mode,omitempty"`
 }
 
+// DetailSession is what session affinity did for the request. Affinity and Reason are reqctx.Affinity.
+type DetailSession struct {
+	ID       string `json:"id"`
+	Affinity string `json:"affinity"`         // new | hit | rebound | pinned | skipped
+	Source   string `json:"source,omitempty"` // the header the id came from
+	Reason   string `json:"reason,omitempty"`
+}
+
 type DetailUpstream struct {
 	HTTPStatus int               `json:"http_status,omitempty"`
 	Attempts   int               `json:"attempts,omitempty"`
@@ -142,16 +178,19 @@ type DetailCost struct {
 // the event id, request id, client, requested model or served model, ignoring case.
 type RequestFilter struct {
 	Search   string
-	Status   string // "", "success", "error" or "cancelled": the same meanings the tiles count
+	Status   string // "" or one of the Status constants: the same meanings the tiles count
 	Provider string
 	Model    string // the model shown in the log: the served one, else the requested one
 	ClientID string
+	Session  string // an event id: only the requests of the session it belongs to
 }
 
 const (
-	StatusSuccess   = "success"
-	StatusError     = "error"
-	StatusCancelled = "cancelled"
+	StatusSuccess     = "success"
+	StatusError       = "error" // StatusClientError and StatusServerError together
+	StatusClientError = "4xx"
+	StatusServerError = "5xx"
+	StatusCancelled   = "cancelled"
 )
 
 // RequestFilterOptions lists the values the log filters can take in a window, so the console
@@ -278,9 +317,10 @@ func (m *MetricsEngine) GetRequestLogsByTime(ctx context.Context, from, to time.
 		return nil, fmt.Errorf("%w: need offset >= 0 and 1 <= limit <= %d", ErrInvalidQuery, m.config.MaxPage)
 	}
 	switch filter.Status {
-	case "", StatusSuccess, StatusError, StatusCancelled:
+	case "", StatusSuccess, StatusError, StatusClientError, StatusServerError, StatusCancelled:
 	default:
-		return nil, fmt.Errorf("%w: status must be %s, %s or %s", ErrInvalidQuery, StatusSuccess, StatusError, StatusCancelled)
+		return nil, fmt.Errorf("%w: status must be %s, %s, %s, %s or %s", ErrInvalidQuery,
+			StatusSuccess, StatusError, StatusClientError, StatusServerError, StatusCancelled)
 	}
 	ctx, cancel := context.WithTimeout(ctx, m.config.QueryTimeout)
 	defer cancel()

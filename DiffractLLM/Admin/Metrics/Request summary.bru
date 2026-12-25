@@ -24,7 +24,11 @@ docs {
   < 2h → 1 min · < 24h → 10 min · < 3d → 1 h · < 7d → 8 h · ≤ 31d → 1 day · < 90d → 3 days.
 
   Bars sit on clock boundaries (UTC), so the first and last can be partial.
-  Empty buckets come back with zeros and `providers: []`.
+  Empty buckets come back with zeros and empty lists.
+
+  - `statuses`: finished requests per HTTP status. Cancelled requests are only in `cancelled`.
+  - `providers` and `models`: success, errors and cancelled for each one. A request that ended before
+    routing has neither, so it is only in `statuses` or `cancelled`.
 
   ```json
   {
@@ -36,9 +40,16 @@ docs {
         "t": "2026-10-01T18:45:00Z",
         "errors": 1,
         "cancelled": 0,
+        "statuses": [
+          { "status": 200, "count": 21 },
+          { "status": 429, "count": 1 }
+        ],
         "providers": [
-          { "provider": "azure", "success": 4 },
-          { "provider": "openai", "success": 17 }
+          { "provider": "azure", "success": 4, "errors": 0, "cancelled": 0 },
+          { "provider": "openai", "success": 17, "errors": 1, "cancelled": 0 }
+        ],
+        "models": [
+          { "model": "gpt-4o", "success": 21, "errors": 1, "cancelled": 0 }
         ]
       }
     ]

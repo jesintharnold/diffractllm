@@ -2,6 +2,8 @@
 package ui
 
 import (
+	"bytes"
+	"crypto/rand"
 	"embed"
 	"io/fs"
 	"net/http"
@@ -22,8 +24,14 @@ var types = map[string]string{
 	".woff": "font/woff", ".woff2": "font/woff2",
 }
 
-const csp = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; " +
-	"object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+// Vite writes this into index.html (html.cspNonce); each response replaces it with a new nonce.
+const noncePlaceholder = "__CSP_NONCE__"
+
+// No 'unsafe-inline' and no 'unsafe-eval': only tags that carry this response's nonce run.
+func csp(nonce string) string {
+	return "default-src 'none'; script-src 'nonce-" + nonce + "' 'strict-dynamic'; style-src 'self' 'nonce-" + nonce + "'; " +
+		"img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+}
 
 // Handler serves the console. ok is false when the binary was built without it.
 func Handler() (h http.Handler, ok bool) {
@@ -35,7 +43,8 @@ func Handler() (h http.Handler, ok bool) {
 }
 
 func handler(dist fs.FS) (http.Handler, bool) {
-	if !isFile(dist, "index.html") {
+	index, err := fs.ReadFile(dist, "index.html")
+	if err != nil {
 		return nil, false
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -51,8 +60,19 @@ func handler(dist fs.FS) (http.Handler, bool) {
 
 		head := w.Header()
 		head.Set("Content-Type", types[path.Ext(name)])
-		head.Set("Content-Security-Policy", csp)
 		head.Set("X-Content-Type-Options", "nosniff")
+		head.Set("Cross-Origin-Resource-Policy", "same-origin")
+		if name == "index.html" {
+			nonce := rand.Text()
+			head.Set("Content-Security-Policy", csp(nonce))
+			head.Set("X-Frame-Options", "DENY")
+			head.Set("Referrer-Policy", "no-referrer")
+			head.Set("Cross-Origin-Opener-Policy", "same-origin")
+			head.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+			head.Set("Cache-Control", "no-store") // a stored page would reuse its nonce
+			_, _ = w.Write(bytes.ReplaceAll(index, []byte(noncePlaceholder), []byte(nonce)))
+			return
+		}
 		head.Set("Cache-Control", "no-cache")
 		if asset { // the file name contains a hash of the content
 			head.Set("Cache-Control", "public, max-age=31536000, immutable")

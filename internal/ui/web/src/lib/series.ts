@@ -73,3 +73,56 @@ export const FINER_BUCKET: Record<number, number> = {
   28_800: 3_600, // 8 hours → hours
   3_600: 60, // hour → minutes
 }
+
+export interface AxisTick {
+  index: number
+  label: string
+  strong?: boolean // a new day, or "Now"
+}
+
+const STEP_MINUTES = [1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 480, 720, 1440]
+const LABEL_PX = 72
+
+// The labels under a time chart, on round clock times of the viewer's zone and never closer than one
+// label is wide. A new day shows its date, and the current bar of a live range shows "Now".
+export function axisTicks(
+  times: string[],
+  bucketSeconds: number,
+  zone: string,
+  barPx: number,
+  live: boolean,
+  current = times.length - 1, // bars after it are still to come
+): AxisTick[] {
+  const end = times.length - 1
+  const ticks: AxisTick[] = []
+  if (bucketSeconds >= DAY_SECONDS) {
+    const every = Math.max(1, Math.ceil(LABEL_PX / barPx))
+    for (let i = end; i >= 0; i -= every) {
+      ticks.unshift({ index: i, label: formatInZone(new Date(times[i] ?? 0), zone, 'MMM d') })
+    }
+  } else {
+    const bucket = bucketSeconds / 60
+    const step = STEP_MINUTES.find((m) => m >= bucket && (m / bucket) * barPx >= LABEL_PX) ?? 1440
+    times.forEach((t, index) => {
+      const at = new Date(t)
+      const [h = 0, m = 0] = formatInZone(at, zone, 'H:m').split(':').map(Number)
+      if ((h * 60 + m) % step !== 0) return
+      const midnight = h === 0 && m === 0
+      const label = formatInZone(at, zone, midnight ? 'MMM d' : 'HH:mm')
+      const previous = ticks.at(-1)
+      if (previous && (index - previous.index) * barPx < LABEL_PX * 0.8) return
+      ticks.push(midnight ? { index, label, strong: true } : { index, label })
+    })
+  }
+  if (!live || end < 0) return ticks
+  const clear = ticks.filter((t) => Math.abs(current - t.index) * barPx >= LABEL_PX * 0.7)
+  return [...clear, { index: current, label: 'Now', strong: true }]
+}
+
+// "per minute" · "per hour" · "per 3 days"
+export function perBucket(seconds: number): string {
+  if (seconds < 3600) return seconds === 60 ? 'per minute' : `per ${String(seconds / 60)} minutes`
+  if (seconds < DAY_SECONDS)
+    return seconds === 3600 ? 'per hour' : `per ${String(seconds / 3600)} hours`
+  return seconds === DAY_SECONDS ? 'per day' : `per ${String(seconds / DAY_SECONDS)} days`
+}

@@ -36,6 +36,14 @@ func compareConfig[T int | int64 | time.Duration](base T, override *T) T {
 	return base
 }
 
+// maxRetries is not compareConfig: a stored 0 means "never retry", only nil means the default.
+func maxRetries(base int, override *int) int {
+	if override != nil && *override >= 0 {
+		return *override
+	}
+	return base
+}
+
 func isBlockedIP(ip netip.Addr) bool {
 
 	ip = ip.Unmap()
@@ -390,10 +398,7 @@ func (t *DiffractLLMTransport) EffectiveNetwork(stored NetworkConfig) NetworkCon
 		effective.MaxResponseBytes = t.defaultConfig.MaxResponseBytes()
 	}
 
-	retries := t.defaultConfig.MaxRetries
-	if stored.MaxRetries != nil && *stored.MaxRetries > 0 {
-		retries = *stored.MaxRetries
-	}
+	retries := maxRetries(t.defaultConfig.MaxRetries, stored.MaxRetries)
 	backoff := t.defaultConfig.RetryBackoff
 	if stored.RetryBackoff != nil && *stored.RetryBackoff > 0 {
 		backoff = *stored.RetryBackoff
@@ -496,10 +501,7 @@ func (t *DiffractLLMTransport) ServeHTTP(rctx *reqctx.DiffractLLMContext, req *D
 		ln.release()
 	}()
 
-	maxAttempts := 1 + t.defaultConfig.MaxRetries
-	if upstream.Network.MaxRetries != nil && *upstream.Network.MaxRetries > 0 {
-		maxAttempts = 1 + *upstream.Network.MaxRetries
-	}
+	maxAttempts := 1 + maxRetries(t.defaultConfig.MaxRetries, upstream.Network.MaxRetries)
 
 	backoff := t.defaultConfig.RetryBackoff
 	if upstream.Network.RetryBackoff != nil && *upstream.Network.RetryBackoff > 0 {

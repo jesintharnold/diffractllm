@@ -129,6 +129,7 @@ func (ds *DiffractLLMServer) listMetricsRequests(c *gin.Context) {
 		Provider: c.Query("provider"),
 		Model:    c.Query("model"),
 		ClientID: c.Query("client"),
+		Session:  c.Query("session"),
 	}
 	page, err := ds.metrics.GetRequestLogsByTime(c.Request.Context(), from, to, offset, limit, filter)
 	if err != nil {

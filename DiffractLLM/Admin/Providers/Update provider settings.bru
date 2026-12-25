@@ -48,5 +48,12 @@ docs {
   `confirm_unsafe: true` in the same request, or the update is rejected. The dialer
   otherwise refuses loopback, link-local and RFC1918 targets.
   
-  Replaces the whole network config — send every field you want to keep.
+  Replaces the whole network config and the proxy - send every field you want to keep.
+
+  `{"network_config": {}}` removes every setting, the proxy included: the provider goes
+  back to the gateway defaults and `is_configured` becomes false. A body with neither
+  `network_config` nor `proxy_config` is a 400, so a misspelled key removes nothing.
+
+  `max_retries: 0` means "never retry". Leave it out to use the gateway default.
+  A negative value is a 400.
 }

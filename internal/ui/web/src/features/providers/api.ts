@@ -1,7 +1,7 @@
 import { useQuery, type QueryKey } from '@tanstack/react-query'
 import { API } from '@/app/endpoints'
 import { CATALOG_KEY, type CatalogModel } from '@/features/catalog/api'
-import { apiGet, apiSend } from '@/lib/api'
+import { apiDelete, apiGet, apiSend } from '@/lib/api'
 import { useWrite } from '@/lib/use-write'
 
 // Providers the console can set up today; others appear once their adapter ships.
@@ -11,7 +11,7 @@ export const isSupported = (p: string): p is SupportedProvider =>
   (SUPPORTED as readonly string[]).includes(p)
 
 export const DESCRIPTIONS: Record<SupportedProvider, string> = {
-  openai: 'GPT, o-series, embeddings, images',
+  openai: 'GPT, o-series, embeddings and images',
   azure: 'Azure OpenAI and AI Foundry deployments',
 }
 
@@ -129,7 +129,8 @@ export function useAllCredentials() {
   })
 }
 
-// Last use per credential. Metrics can be switched off (503); callers then show a dash.
+// Last use and the requests of the last 24 hours, per credential. Metrics can be switched off (503);
+// callers then show a dash.
 export function useCredentialUsage(provider: string) {
   return useQuery({
     queryKey: ['metrics', 'credentials', provider],
@@ -179,13 +180,12 @@ export const useUpdateCredential = () =>
     ({ provider, id, patch }: { provider: string; id: string; patch: CredentialUpdate }) =>
       apiSend<Credential>('PUT', API.admin.providers.credential(provider, id), patch),
     REFRESH,
-    { wait: true },
   )
 
 export const useDeleteCredential = () =>
   useWrite(
     ({ provider, id }: { provider: string; id: string }) =>
-      apiSend<undefined>('DELETE', API.admin.providers.credential(provider, id)),
+      apiDelete(API.admin.providers.credential(provider, id)),
     REFRESH,
   )
 

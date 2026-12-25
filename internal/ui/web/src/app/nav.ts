@@ -1,38 +1,27 @@
 import {
   Bell,
   Boxes,
-  CircleDollarSign,
   KeyRound,
-  KeySquare,
   LayoutDashboard,
-  List,
-  Settings,
-  SlidersHorizontal,
+  MonitorCog,
+  Plug,
+  ScrollText,
+  ServerCog,
+  ShieldCheck,
+  Tag,
   Wallet,
-  type LucideIcon,
 } from 'lucide-react'
+import type { NavSection } from '@/components/layout/app-sidebar'
 
-// One source for the sidebar and the router (ADR-001 §7). Disabled items are shown, not routed.
-export interface NavItem {
-  title: string
-  to: string
-  icon: LucideIcon
-  disabled?: boolean
-}
-
-export interface NavSection {
-  title?: string
-  items: NavItem[]
-}
-
+// The pages in the sidebar (ADR-001 §7). A disabled item is shown but has no route.
 export const NAV: NavSection[] = [
   { items: [{ title: 'Overview', to: '/', icon: LayoutDashboard }] },
   {
     title: 'Models',
     items: [
       { title: 'Catalog', to: '/models/catalog', icon: Boxes },
-      { title: 'Pricing', to: '/models/pricing', icon: CircleDollarSign },
-      { title: 'API keys', to: '/models/api-keys', icon: KeySquare },
+      { title: 'Pricing', to: '/models/pricing', icon: Tag },
+      { title: 'API keys', to: '/models/api-keys', icon: Plug },
     ],
   },
   {
@@ -40,16 +29,26 @@ export const NAV: NavSection[] = [
     items: [
       { title: 'Virtual keys', to: '/governance/virtual-keys', icon: KeyRound },
       { title: 'Budgets', to: '/governance/budgets', icon: Wallet },
-      { title: 'Settings', to: '/governance/settings', icon: SlidersHorizontal },
+      {
+        title: 'Settings',
+        name: 'Governance settings',
+        to: '/governance/settings',
+        icon: ShieldCheck,
+      },
     ],
   },
   {
     title: 'Observability',
     items: [
-      { title: 'Requests', to: '/observability/requests', icon: List },
+      { title: 'Requests', to: '/observability/requests', icon: ScrollText },
       { title: 'Alerts', to: '/observability/alerts', icon: Bell, disabled: true },
-      { title: 'Settings', to: '/observability/settings', icon: SlidersHorizontal },
+      {
+        title: 'Settings',
+        name: 'Observability settings',
+        to: '/observability/settings',
+        icon: MonitorCog,
+      },
     ],
   },
-  { title: 'Settings', items: [{ title: 'Gateway', to: '/settings/gateway', icon: Settings }] },
+  { title: 'Settings', items: [{ title: 'Gateway', to: '/settings/gateway', icon: ServerCog }] },
 ]

@@ -41,9 +41,13 @@ func metricsServer(t *testing.T, enabled bool) http.Handler {
 				PayloadState: metrics.PayloadNone,
 			}
 		}
+		inSession := event("ses-1", -2*time.Hour, metrics.ResultOK, 200) // outside the range of the other tests
+		inSession.GatewayPod = "pod-1"
+		inSession.Routing = &metrics.EventRouting{CredentialName: "prod-1", SessionID: "s-1", Affinity: "new"}
 		require.NoError(t, store.Write(context.Background(), []*metrics.MetricEvent{
 			event("ok-1", time.Minute, metrics.ResultOK, 200),
 			event("rej-1", 2*time.Minute, metrics.ResultRejected, 401),
+			inSession,
 		}))
 		ds.SetMetrics(metrics.NewMetricsEngine(store, &config.MetricsEngineConfig{
 			BufferCapacity: 10, FlushInterval: time.Hour, QueryTimeout: 5 * time.Second,
@@ -90,6 +94,10 @@ func TestMetricsEndpoints(t *testing.T) {
 	assert.Equal(t, 1.0, body["total"])
 	assert.Equal(t, "rej-1", body["rows"].([]any)[0].(map[string]any)["id"])
 
+	code, body = get(t, h, "/v1/admin/metrics/requests?"+hour+"&status=4xx")
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, 1.0, body["total"])
+
 	code, body = get(t, h, "/v1/admin/metrics/requests?"+hour+"&q=REQUEST-OK")
 	assert.Equal(t, http.StatusOK, code)
 	assert.Equal(t, 1.0, body["total"])
@@ -114,6 +122,16 @@ func TestMetricsEndpoints(t *testing.T) {
 
 	code, _ = get(t, h, "/v1/admin/metrics/requests/ok-1/payload") // no body was kept
 	assert.Equal(t, http.StatusNotFound, code)
+
+	code, body = get(t, h, "/v1/admin/metrics/requests/ses-1")
+	assert.Equal(t, http.StatusOK, code)
+	session := body["session"].(map[string]any)
+	assert.Equal(t, []any{"s-1", "new"}, []any{session["id"], session["affinity"]})
+
+	code, body = get(t, h, "/v1/admin/metrics/requests?from=2026-10-01T07:30:00Z&to=2026-10-01T11:00:00Z&session=ses-1")
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, 1.0, body["total"])
+	assert.Equal(t, "s-1", body["rows"].([]any)[0].(map[string]any)["session_id"])
 
 	code, body = get(t, h, "/v1/admin/metrics/virtual-keys/top?"+hour)
 	assert.Equal(t, http.StatusOK, code)

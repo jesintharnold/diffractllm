@@ -43,6 +43,17 @@ func (ds *DiffractLLMServer) createCredential(c *gin.Context) {
 	c.JSON(http.StatusCreated, safe.ToCore())
 }
 
+// ownedCredential answers 404 unless the credential in the address belongs to the provider in it.
+func (ds *DiffractLLMServer) ownedCredential(c *gin.Context) (id string, provider kinds.Provider, ok bool) {
+	id, provider = c.Param("id"), kinds.Provider(c.Param("providername"))
+	row, err := ds.dbStore.GetCredential(id)
+	if err != nil || row.ToCore().Provider != provider {
+		adminErr(c, http.StatusNotFound, "credential not found")
+		return id, provider, false
+	}
+	return id, provider, true
+}
+
 func (ds *DiffractLLMServer) updateCredential(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, adminMaxBody)
 
@@ -52,7 +63,10 @@ func (ds *DiffractLLMServer) updateCredential(c *gin.Context) {
 		return
 	}
 
-	id := c.Param("id")
+	id, _, ok := ds.ownedCredential(c)
+	if !ok {
+		return
+	}
 	row, err := ds.dbStore.UpdateCredential(id, payload)
 	if err != nil {
 		adminErr(c, http.StatusBadRequest, err.Error())
@@ -74,19 +88,10 @@ func (ds *DiffractLLMServer) updateCredential(c *gin.Context) {
 }
 
 func (ds *DiffractLLMServer) deleteCredential(c *gin.Context) {
-	id := c.Param("id")
-
-	row, err := ds.dbStore.GetCredential(id)
-	if err != nil {
-		adminErr(c, http.StatusNotFound, "credential not found")
+	id, provider, ok := ds.ownedCredential(c)
+	if !ok {
 		return
 	}
-	provider := row.ToCore().Provider
-	if provider != kinds.Provider(c.Param("providername")) {
-		adminErr(c, http.StatusNotFound, "credential not found")
-		return
-	}
-
 	if err := ds.dbStore.DeleteCredential(id); err != nil {
 		adminErr(c, http.StatusNotFound, err.Error())
 		return

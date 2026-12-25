@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { API } from '@/app/endpoints'
 import type { OverviewTiles } from '@/features/metrics/api'
 import { apiGet, apiSend } from '@/lib/api'
+import { useWrite } from '@/lib/use-write'
 import { runAndWatch } from '@/lib/run-and-watch'
 
 // Catalog page data. Usage numbers (requests, tokens, spend) always cover the last 24 hours up
@@ -32,7 +33,6 @@ export function useCatalogSummary() {
     queryKey: [...CATALOG_KEY, 'summary'],
     queryFn: ({ signal }) => apiGet<CatalogSummary>(API.admin.catalog.summary, undefined, signal),
     refetchInterval: 30_000, // picks up scheduled syncs; Sync now watches its own run
-
   })
 }
 
@@ -94,6 +94,10 @@ export interface ModelFilters {
   pricing: '' | 'priced' | 'unpriced'
 }
 
+// A person can type anything in the address, so an unknown value is no filter.
+export const pricingOf = (text: string): ModelFilters['pricing'] =>
+  text === 'priced' || text === 'unpriced' ? text : ''
+
 export const MODELS_PAGE = 10
 
 export function useCatalogModels(filters: ModelFilters, page: number) {
@@ -125,17 +129,11 @@ export function useCatalogSettings() {
 }
 
 // Save sends the whole form as one JSON object; the server applies it live.
-export function useSaveCatalogSettings() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: (next: CatalogSettings) =>
-      apiSend<CatalogSettings>('PUT', API.admin.catalog.settings, next),
-    onSuccess: (saved) => {
-      queryClient.setQueryData(SETTINGS_KEY, saved)
-      void queryClient.invalidateQueries({ queryKey: [...CATALOG_KEY, 'summary'] })
-    },
-  })
-}
+export const useSaveCatalogSettings = () =>
+  useWrite(
+    (next: CatalogSettings) => apiSend<CatalogSettings>('PUT', API.admin.catalog.settings, next),
+    [SETTINGS_KEY],
+  )
 
 const SUMMARY_KEY = [...CATALOG_KEY, 'summary'] as const
 const WATCH_EVERY_MS = 5_000
@@ -155,7 +153,8 @@ export function useSyncCatalog(onDone: (outcome: SyncOutcome) => void) {
         read: () =>
           queryClient.query({
             queryKey: SUMMARY_KEY,
-            queryFn: ({ signal }) => apiGet<CatalogSummary>(API.admin.catalog.summary, undefined, signal),
+            queryFn: ({ signal }) =>
+              apiGet<CatalogSummary>(API.admin.catalog.summary, undefined, signal),
             staleTime: 0,
           }),
         probe: (summary) => ({ running: summary.syncing, lastRunAt: summary.last_run_at }),

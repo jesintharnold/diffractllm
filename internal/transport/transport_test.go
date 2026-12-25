@@ -548,6 +548,29 @@ func TestServeHTTPAlwaysRetriesSafeStatus(t *testing.T) {
 	assert.Equal(t, 2, res.Attempts)
 }
 
+// A stored 0 turns retries off for one provider; without it the gateway default applies.
+func TestServeHTTPZeroRetriesOverridesTheDefault(t *testing.T) {
+	var attempts atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts.Add(1)
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer server.Close()
+
+	for _, tc := range []struct {
+		stored *int
+		want   int64
+	}{{ptr(0), 1}, {nil, 3}} {
+		attempts.Store(0)
+		tr := transportFor(t, NetworkConfig{MaxRetries: tc.stored, RetryBackoff: ptr(time.Millisecond)})
+		tr.defaultConfig.MaxRetries = 2
+		res, derr := tr.ServeHTTP(transportRctx(t), &DiffractLLMTransportRequest{Method: http.MethodPost, URL: server.URL})
+		require.Nil(t, derr)
+		res.Body.Close()
+		assert.Equal(t, tc.want, attempts.Load())
+	}
+}
+
 // A non-retryable status is returned as-is on the first attempt, so a 400 is
 // never sent twice.
 func TestServeHTTPDoesNotRetryNonRetryableStatus(t *testing.T) {

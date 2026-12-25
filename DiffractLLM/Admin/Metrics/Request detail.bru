@@ -84,5 +84,19 @@ docs {
   }
   ```
 
+  - `session`: what session affinity did. Absent when affinity is off, the client sent no
+    session id, or no credential was picked. `affinity` is `new`, `hit`, `rebound`, `pinned`
+    or `skipped`; `reason` is `ineligible`, `upstream_failure`, `store_full` or `opt_out`.
+    "List requests" with `session=<id of this request>` lists
+    every request of the session.
+  - `pod`: the host name of the gateway that served it. Absent on older requests.
+
+  ```json
+  {
+    "session": { "id": "7c1e9b40-52d8", "affinity": "rebound", "source": "X-Session-Id", "reason": "upstream_failure" },
+    "pod": "diffract-7c9f4-k2x8p"
+  }
+  ```
+
   A failed request also carries `"error": { "code", "category", "message" }`.
 }

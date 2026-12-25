@@ -1,36 +1,38 @@
-import { formatDistanceToNowStrict } from 'date-fns'
-import { ArrowLeft, KeyRound, Loader2, RefreshCw, Trash2 } from 'lucide-react'
+import { ChevronRight, KeyRound } from 'lucide-react'
 import { useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
-import { toast } from 'sonner'
-import { SquareMeter } from '@/components/charts/square-meter'
-import { DetailRow } from '@/components/detail'
+import { Link, useParams } from 'react-router'
+import { Card, CardHeader } from '@/components/card'
+import { DetailsList } from '@/components/details-list'
+import { EmptyState } from '@/components/empty-state'
+import { ExpiryPicker } from '@/components/expiry-picker'
+import { InlineAlert } from '@/components/inline-alert'
 import { PageBody } from '@/components/layout/page-body'
 import { PageHeader } from '@/components/layout/page-header'
+import { OnSwitch } from '@/components/on-switch'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { UsageBar } from '@/components/usage-bar'
+import { useBudget } from '@/features/budgets/api'
 import {
-  useDeleteKey,
+  isEnforced,
+  limitMoney,
+  limitState,
+  money,
+  perWindow,
+  resetsIn,
+  usedRatio,
+} from '@/features/budgets/budget'
+import {
   useKey,
   useKeyUsage,
-  useRotateKey,
   useSetKeyExpiry,
+  useSetKeyStatus,
   useUpdateRouting,
   type CreatedKey,
   type VirtualKey,
 } from '@/features/keys/api'
-import { useBudget, type Budget } from '@/features/budgets/api'
-import {
-  STATE_BG,
-  STATE_TEXT,
-  isEnforced,
-  limitState,
-  money,
-  periodLabel,
-  resetsIn,
-  usedRatio,
-} from '@/features/budgets/budget'
-import { RoutingEditor } from '@/features/keys/routing'
+import { DeleteKey, ReplaceKey } from '@/features/keys/key-actions'
+import { AddRoute, RouteList } from '@/features/keys/routing'
 import {
   fromConfigs,
   modeOf,
@@ -38,71 +40,55 @@ import {
   toConfigs,
   type RouteDraft,
 } from '@/features/keys/routing-utils'
-import { SecretSheet } from '@/features/keys/secret-sheet'
-import { ExpiryPicker } from '@/features/providers/form'
+import { SecretDialog } from '@/features/keys/secret-dialog'
+import { ApiError } from '@/lib/api'
+import { useClock } from '@/lib/clock'
 import { formatCount } from '@/lib/format'
+import { ago } from '@/lib/relative-time'
 import { formatInZone, useTimezone } from '@/lib/timezone'
-import { cn } from '@/lib/utils'
+import { useSave } from '@/lib/use-save'
 
-const MIN_SAVING_MS = 600 // a local save answers in milliseconds; keep the spinner visible
+const BACK = { to: '/governance/virtual-keys', label: 'Virtual keys' }
 
 function RoutingCard({ k }: { k: VirtualKey }) {
   const update = useUpdateRouting()
-  const initial = fromConfigs(k.provider_configs)
-  // Null until something is changed, so a refetch updates the card but never removes an edit.
+  const { save, pending, error } = useSave()
   const [edited, setEdited] = useState<RouteDraft[] | null>(null)
-  const drafts = edited ?? initial
-  const [saving, setSaving] = useState(false)
-  const dirty = JSON.stringify(drafts) !== JSON.stringify(initial)
-  const problem = routingProblem(drafts)
-
-  const save = async () => {
-    if (problem) return
-    setSaving(true)
-    try {
-      await Promise.all([
-        update.mutateAsync({
-          id: k.id,
-          body: {
-            mode: modeOf(drafts),
-            load_balancer: k.load_balancer,
-            provider_configs: toConfigs(drafts),
-          },
-        }),
-        new Promise((r) => setTimeout(r, MIN_SAVING_MS)),
-      ])
-      setEdited(null)
-      toast.success('Routing saved')
-    } catch (err) {
-      toast.error(`Could not save routing: ${err instanceof Error ? err.message : String(err)}`)
-    } finally {
-      setSaving(false)
-    }
-  }
+  const saved = fromConfigs(k.provider_configs)
+  const drafts = edited ?? saved
+  const changed = JSON.stringify(drafts) !== JSON.stringify(saved)
+  const problem = changed ? routingProblem(drafts) : null
 
   return (
-    <section className="overflow-hidden rounded-xl border bg-card">
-      <div className="px-5 pt-4 pb-5">
-        <RoutingEditor
-          value={drafts}
-          onChange={setEdited}
-          lead={<h2 className="text-sm font-semibold">Providers and routing</h2>}
-        />
+    <Card className="overflow-hidden">
+      <div className="flex flex-col gap-4 p-[18px]">
+        <div className="flex items-start gap-3">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <h2 className="text-md font-semibold">Providers and models</h2>
+            <p className="text-xs text-muted-foreground">
+              How requests are shared when the app doesn't name a provider
+            </p>
+          </div>
+          <AddRoute value={drafts} onChange={setEdited} />
+        </div>
+        <RouteList value={drafts} onChange={setEdited} />
+        {error && (
+          <InlineAlert tone="bad" title="Not saved">
+            {error}
+          </InlineAlert>
+        )}
       </div>
-      {dirty && (
-        <footer className="flex items-center gap-2.5 border-t bg-muted px-5 py-3 duration-200 animate-in fade-in-0 slide-in-from-bottom-1">
-          <span className="size-[7px] shrink-0 rounded-full bg-warning" />
+      {changed && (
+        <footer className="flex flex-wrap items-center gap-2.5 border-t bg-secondary px-[18px] py-3">
           <span
-            className={cn(
-              'flex-1 truncate text-xs',
-              problem ? 'text-destructive' : 'text-muted-foreground',
-            )}
+            role="status"
+            className={`min-w-40 flex-1 text-xs ${problem ? 'text-status-5xx-text' : 'text-muted-foreground'}`}
           >
             {problem ?? 'Unsaved changes'}
           </span>
           <Button
             variant="outline"
-            disabled={saving}
+            disabled={pending}
             onClick={() => {
               setEdited(null)
             }}
@@ -110,249 +96,265 @@ function RoutingCard({ k }: { k: VirtualKey }) {
             Discard
           </Button>
           <Button
-            onClick={() => void save()}
-            disabled={problem !== null || saving}
-            className="min-w-28"
+            pending={pending}
+            disabled={problem !== null}
+            onClick={() =>
+              void save(
+                () =>
+                  update.mutateAsync({
+                    id: k.id,
+                    body: {
+                      mode: modeOf(drafts),
+                      load_balancer: k.load_balancer,
+                      provider_configs: toConfigs(drafts),
+                    },
+                  }),
+                'Providers and models saved',
+                () => {
+                  setEdited(null)
+                },
+              )
+            }
           >
-            {saving ? (
-              <>
-                <Loader2 className="animate-spin" />
-                Saving…
-              </>
-            ) : (
-              'Save routing'
-            )}
+            Save
           </Button>
         </footer>
       )}
-    </section>
+    </Card>
   )
 }
 
-function BudgetCard({ budgetId }: { budgetId: string }) {
-  const budget = useBudget(budgetId)
-  const b: Budget | undefined = budget.data
-  const ratio = b ? usedRatio(b) : 0
-  const state = limitState(ratio)
+function BudgetCard({ id }: { id: string }) {
+  const budget = useBudget(id)
+  useClock(30_000) // keeps "resets in" current
+  const b = budget.data
+  const state = b ? limitState(usedRatio(b)) : 'ok'
   return (
-    <section className="flex flex-col gap-3.5 rounded-xl border bg-card p-5">
-      <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold">Budget</h2>
+    <Card className="flex flex-col gap-3.5 p-[18px]">
+      <CardHeader title="Budget">
         {b && (
           <Link
-            to="/governance/budgets"
-            className="text-[11px] font-medium text-primary transition-opacity hover:opacity-80"
+            to={`/governance/budgets/${encodeURIComponent(id)}`}
+            className="flex items-center gap-1 rounded-sm text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
-            {b.name} →
+            View budget
+            <ChevronRight className="size-3.5" aria-hidden />
           </Link>
         )}
-      </div>
+      </CardHeader>
       {budget.isPending ? (
-        <Skeleton className="h-24 w-full" />
+        <>
+          <Skeleton className="h-7 w-40" />
+          <Skeleton className="h-3 w-full" />
+        </>
       ) : !b ? (
-        <p className="text-xs text-muted-foreground">This key's budget no longer exists.</p>
+        <p className="text-xs text-muted-foreground">
+          {budget.error instanceof ApiError && budget.error.status === 404
+            ? 'The budget of this key was deleted, so its requests fail.'
+            : 'The budget did not load.'}
+        </p>
       ) : (
         <>
-          <div className="flex flex-col gap-1">
-            <span
-              className={cn(
-                'font-mono text-[28px] leading-8 font-medium',
-                state === 'ok' ? 'text-foreground' : STATE_TEXT[state],
-              )}
-            >
-              {money(b.total_spend ?? 0)}
-            </span>
+          <p className="flex flex-wrap items-baseline gap-x-2">
+            <span className="text-2xl font-semibold tabular-nums">{money(b.total_spend ?? 0)}</span>
             <span className="text-xs text-muted-foreground">
-              of {money(b.budget_limit)} · {periodLabel(b.budget_duration)}
+              of {limitMoney(b.budget_limit)} {perWindow(b.budget_duration)}
             </span>
-          </div>
-          <SquareMeter
-            ratio={ratio}
-            fill={STATE_BG[state]}
-            label="Budget used"
-            cells={25}
-            size={9}
-            spread
-          />
-          <div className="flex flex-col gap-2.5">
-            <DetailRow label="window resets">{resetsIn(b)}</DetailRow>
-            <DetailRow label="requests">{formatCount(b.request_count ?? 0)}</DetailRow>
-            <DetailRow label="enforcement">{isEnforced(b) ? 'enforced' : 'not enforced'}</DetailRow>
-          </div>
+          </p>
+          <UsageBar ratio={usedRatio(b)} state={state} label="Budget used" />
+          <p className="text-xs text-muted-foreground">
+            {isEnforced(b) ? 'Requests stop at the limit.' : 'Requests continue at the limit.'}{' '}
+            Resets {resetsIn(b)}.
+          </p>
         </>
       )}
-    </section>
+    </Card>
   )
 }
 
-function IdentityCard({ k }: { k: VirtualKey }) {
+function DetailsCard({ k }: { k: VirtualKey }) {
   const usage = useKeyUsage()
   const expiry = useSetKeyExpiry()
+  const { save, pending } = useSave('The date was not changed')
   const { zone } = useTimezone()
-  const u = usage.data?.get(k.id)
+  const now = new Date(useClock(10_000))
+  const used = usage.data?.get(k.id)
   return (
-    <section className="flex flex-col gap-3.5 rounded-xl border bg-card p-5">
-      <h2 className="text-sm font-semibold">Identity</h2>
-      <div className="flex flex-col gap-2.5">
-        <DetailRow label="key">{k.display_prefix}…</DetailRow>
-        <DetailRow label="client">{k.client_id}</DetailRow>
-        <DetailRow label="status">{k.is_active ? 'enabled' : 'disabled'}</DetailRow>
-        <DetailRow label="created">
-          {formatInZone(new Date(k.created_at), zone, 'MMM d, yyyy')}
-        </DetailRow>
-        <div className="flex items-center justify-between gap-3 text-xs">
-          <span className="text-muted-foreground">expires</span>
-          <ExpiryPicker
-            compact
-            disabled={expiry.isPending}
-            value={k.expires_at ? new Date(k.expires_at) : null}
-            onChange={(d) => {
-              expiry.mutate(
-                { id: k.id, expiresAt: d ? d.toISOString() : null },
-                {
-                  onSuccess: () => toast.success(d ? 'Expiry updated' : 'Expiry removed'),
-                  onError: (err) => toast.error(`Could not update the expiry: ${err.message}`),
-                },
-              )
-            }}
-          />
-        </div>
-        <DetailRow label="last used">
-          {u ? formatDistanceToNowStrict(new Date(u.last_used_at), { addSuffix: true }) : '—'}
-        </DetailRow>
-        <DetailRow label="requests · 24h">
-          {usage.isError ? '—' : formatCount(u?.requests ?? 0)}
-        </DetailRow>
-        <DetailRow label="mode">{k.mode}</DetailRow>
-        <DetailRow label="load balancer">{k.load_balancer.replaceAll('_', ' ')}</DetailRow>
-      </div>
-    </section>
+    <Card className="flex flex-col gap-3.5 p-[18px]">
+      <CardHeader title="Details" />
+      <DetailsList
+        items={[
+          { label: 'Key', value: <span className="font-mono text-xs">{k.display_prefix}…</span> },
+          {
+            label: 'Mode',
+            value: k.mode === 'weighted' ? 'Shared by weight' : 'One provider',
+          },
+          {
+            label: 'Load balancer',
+            value: k.load_balancer === 'round_robin' ? 'Round robin' : k.load_balancer,
+          },
+          {
+            label: 'Requests, last 24 hrs',
+            value: usage.data ? formatCount(used?.requests ?? 0) : '–',
+          },
+          {
+            label: 'Last used',
+            value: used ? ago(used.last_used_at, now) : usage.data ? 'Never' : '–',
+          },
+          { label: 'Created', value: formatInZone(new Date(k.created_at), zone, 'MMM d, yyyy') },
+          {
+            label: 'Expires',
+            value: (
+              <ExpiryPicker
+                compact
+                disabled={pending}
+                value={k.expires_at ? new Date(k.expires_at) : null}
+                onChange={(next) =>
+                  void save(
+                    () => expiry.mutateAsync({ id: k.id, expiresAt: next?.toISOString() ?? null }),
+                    next ? 'Expiry date saved' : 'The key never expires',
+                  )
+                }
+              />
+            ),
+          },
+        ]}
+      />
+    </Card>
   )
 }
 
-// 05.2 · one virtual key: its providers and routing, its budget, and who it is.
+function Loading() {
+  return (
+    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]" aria-busy>
+      <Card className="flex flex-col gap-4 p-[18px]">
+        <h2 className="text-md font-semibold">Providers and models</h2>
+        <Skeleton className="h-14" />
+        <Skeleton className="h-14" />
+      </Card>
+      <div className="flex flex-col gap-4">
+        {['Budget', 'Details'].map((title) => (
+          <Card key={title} className="flex flex-col gap-4 p-[18px]">
+            <h2 className="text-md font-semibold">{title}</h2>
+            <Skeleton className="h-3 w-2/3" />
+            <Skeleton className="h-3" />
+            <Skeleton className="h-3 w-1/2" />
+          </Card>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+// 05.2 · one virtual key: where its requests go, its budget and its facts.
 export default function VirtualKeyPage() {
   const { id = '' } = useParams()
   const key = useKey(id)
-  const navigate = useNavigate()
-  const rotate = useRotateKey()
-  const remove = useDeleteKey()
-  const [confirm, setConfirm] = useState<'rotate' | 'delete' | null>(null)
-  const [secret, setSecret] = useState<CreatedKey | null>(null)
+  const status = useSetKeyStatus()
+  const [asking, setAsking] = useState<'replace' | 'delete' | null>(null)
+  const [created, setCreated] = useState<CreatedKey | null>(null)
   const k = key.data
-
-  const doRotate = () => {
-    if (!k) return
-    rotate.mutate(k.id, {
-      onSuccess: (res) => {
-        setSecret(res)
-      },
-      onError: (err) => toast.error(`Could not rotate the secret: ${err.message}`),
-    })
-  }
-  const doDelete = () => {
-    if (!k) return
-    remove.mutate(k.id, {
-      onSuccess: () => {
-        toast.success(`${k.client_id} deleted`)
-        void navigate('/governance/virtual-keys')
-      },
-      onError: (err) => toast.error(`Could not delete the key: ${err.message}`),
-    })
-  }
-  // The first click arms the action; the second runs it. Leaving the button disarms it.
-  const arm = (what: 'rotate' | 'delete', run: () => void) => () => {
-    if (confirm === what) {
-      setConfirm(null)
-      run()
-    } else {
-      setConfirm(what)
-    }
-  }
-  const disarm = () => {
-    setConfirm(null)
-  }
+  const missing = key.error instanceof ApiError && key.error.status === 404
 
   return (
     <>
       <PageHeader
         title={k?.client_id ?? 'Virtual key'}
-        icon={
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border bg-muted">
-            <KeyRound className="size-[18px] text-primary" />
-          </span>
-        }
+        icon={<KeyRound className="size-4" />}
+        back={BACK}
         actions={
           k && (
             <>
+              <span className="mr-1.5 flex items-center gap-2 text-xs font-medium">
+                On
+                <OnSwitch
+                  name={k.client_id}
+                  on={k.is_active}
+                  onToggle={(active) => status.mutateAsync({ id: k.id, active })}
+                />
+              </span>
               <Button
-                variant={confirm === 'rotate' ? 'destructive' : 'outline'}
-                disabled={!k.is_active || rotate.isPending}
-                title={k.is_active ? undefined : 'Enable the key before rotating its secret'}
-                onClick={arm('rotate', doRotate)}
-                onBlur={disarm}
+                variant="outline"
+                onClick={() => {
+                  setAsking('replace')
+                }}
               >
-                {rotate.isPending ? (
-                  <Loader2 className="animate-spin" />
-                ) : (
-                  <RefreshCw className={confirm === 'rotate' ? '' : 'text-muted-foreground'} />
-                )}
-                {confirm === 'rotate' ? 'Confirm rotate' : 'Rotate secret'}
+                Replace key
               </Button>
               <Button
-                variant={confirm === 'delete' ? 'destructive' : 'outline'}
-                disabled={remove.isPending}
-                className={
-                  confirm === 'delete'
-                    ? ''
-                    : 'border-destructive/60 text-destructive hover:text-destructive'
-                }
-                onClick={arm('delete', doDelete)}
-                onBlur={disarm}
+                variant="danger"
+                onClick={() => {
+                  setAsking('delete')
+                }}
               >
-                {remove.isPending ? <Loader2 className="animate-spin" /> : <Trash2 />}
-                {confirm === 'delete' ? 'Confirm delete' : 'Delete'}
+                Delete
               </Button>
             </>
           )
         }
       />
       <PageBody>
-        <Link
-          to="/governance/virtual-keys"
-          className="flex w-fit items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
-        >
-          <ArrowLeft className="size-3.5" />
-          Virtual keys
-        </Link>
-
-        {key.isPending ? (
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-            <Skeleton className="h-96 rounded-xl" />
-            <Skeleton className="h-96 rounded-xl" />
-          </div>
-        ) : !k ? (
-          <p className="rounded-xl border bg-card p-6 text-sm text-muted-foreground">
-            This key was not found. It may have been deleted.
-          </p>
-        ) : (
-          <div className="grid items-start gap-4 duration-300 animate-in fade-in-0 lg:grid-cols-[minmax(0,1fr)_340px]">
-            <RoutingCard key={k.id} k={k} />
-            <div className="flex flex-col gap-4">
-              <BudgetCard budgetId={k.budget_id} />
-              <IdentityCard k={k} />
+        {k ? (
+          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+            <RoutingCard k={k} />
+            <div className="flex min-w-0 flex-col gap-4">
+              <BudgetCard id={k.budget_id} />
+              <DetailsCard k={k} />
             </div>
           </div>
+        ) : missing ? (
+          <Card>
+            <EmptyState
+              icon={KeyRound}
+              title="This key does not exist"
+              action={
+                <Button variant="outline" asChild>
+                  <Link to={BACK.to}>View all keys</Link>
+                </Button>
+              }
+            >
+              It was deleted, or the address is wrong.
+            </EmptyState>
+          </Card>
+        ) : key.isError ? (
+          <InlineAlert
+            tone="bad"
+            title="The key did not load"
+            retrying={key.isFetching}
+            onRetry={() => void key.refetch()}
+          >
+            {key.error.message}
+          </InlineAlert>
+        ) : (
+          <Loading />
         )}
       </PageBody>
-      <SecretSheet
-        secret={secret?.key ?? null}
-        title="Secret rotated"
-        subtitle={`${k?.client_id ?? ''} · the old secret no longer works`}
-        onClose={() => {
-          setSecret(null)
-        }}
-      />
+      {k && (
+        <>
+          <ReplaceKey
+            k={k}
+            open={asking === 'replace'}
+            onOpenChange={() => {
+              setAsking(null)
+            }}
+            onReplaced={setCreated}
+          />
+          <DeleteKey
+            k={k}
+            open={asking === 'delete'}
+            onOpenChange={() => {
+              setAsking(null)
+            }}
+          />
+          <SecretDialog
+            secret={created?.key ?? null}
+            title={`The new key for ${k.client_id}`}
+            onClose={() => {
+              setCreated(null)
+            }}
+          />
+        </>
+      )}
     </>
   )
 }

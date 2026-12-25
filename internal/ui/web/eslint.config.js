@@ -39,25 +39,64 @@ export default defineConfig([
       '@typescript-eslint/no-confusing-void-expression': 'off',
     },
   },
+  // Imports go one way: pages → features → components → components/ui → lib.
   {
-    // Vendored shadcn chart: Recharts types its tooltip payloads as `any`. Only this file.
-    files: ['src/components/ui/chart.tsx'],
+    files: ['src/lib/**'],
+    ignores: ['**/*.test.*'],
     rules: {
-      '@typescript-eslint/no-unsafe-assignment': 'off',
-      '@typescript-eslint/no-unsafe-member-access': 'off',
-      '@typescript-eslint/no-unsafe-argument': 'off',
-      '@typescript-eslint/no-unnecessary-condition': 'off',
-      '@typescript-eslint/no-unnecessary-type-assertion': 'off',
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['@/app/**', '@/pages/**', '@/features/**', '@/components/**'],
+              message: 'lib imports nothing above it.',
+            },
+          ],
+        },
+      ],
     },
   },
   {
-    // react-router's viewTransition prop still works; the console v2 shell replaces it.
-    files: [
-      'src/components/layout/app-sidebar.tsx',
-      'src/features/overview/budget-alert.tsx',
-      'src/pages/not-found.tsx',
-    ],
-    rules: { '@typescript-eslint/no-deprecated': 'off' },
+    files: ['src/components/ui/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['@/app/**', '@/pages/**', '@/features/**'],
+              message: 'components/ui holds plain primitives.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/components/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['@/app/**', '@/pages/**', '@/features/**'],
+              message: 'Shared components take data as props.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/features/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { patterns: [{ group: ['@/pages/**'], message: 'A feature does not know its page.' }] },
+      ],
+    },
   },
   {
     // API paths live only in src/app/endpoints.ts, so a backend route change is a one-line edit.

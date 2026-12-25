@@ -58,6 +58,7 @@ const (
 	colUsageDetail
 	colHeaders
 	colPayloadState
+	colGatewayPod
 	numEventCols
 )
 
@@ -111,6 +112,7 @@ var eventColumnNames = [numEventCols]string{
 	colUsageDetail:               "usage_detail",
 	colHeaders:                   "headers",
 	colPayloadState:              "payload_state",
+	colGatewayPod:                "gateway_pod",
 }
 
 var eventPayloadColNames = []string{
@@ -204,6 +206,7 @@ func (e *MetricEvent) toAppenderValues(dst []driver.Value) error {
 
 	dst[colHeaders] = js(e.Headers)
 	dst[colPayloadState] = string(e.PayloadState)
+	dst[colGatewayPod] = nullCheck(e.GatewayPod)
 
 	return errors.Join(errs...)
 }

@@ -1,8 +1,8 @@
 import type { Budget } from '@/features/budgets/api'
 import {
   isEnforced,
+  limitMoney,
   limitState,
-  money,
   percent,
   resetsSoon,
   usedRatio,
@@ -16,28 +16,32 @@ export interface BudgetIssue {
   to: string
 }
 
-// Budgets at 80% of their limit or past it, the fullest first. An unused budget is not flagged.
+// Budgets at 80% of their limit or past it, the fullest first.
 export function budgetIssues(budgets: Budget[], now = Date.now()): BudgetIssue[] {
   return budgets
     .map((b) => ({ b, ratio: usedRatio(b) }))
     .filter(({ ratio }) => limitState(ratio) !== 'ok')
     .sort((x, y) => y.ratio - x.ratio || x.b.name.localeCompare(y.b.name))
     .map(({ b, ratio }) => {
-      const enforced = isEnforced(b)
-      const window = windowAdjective(b.budget_duration)
-      const title =
-        ratio < 1
-          ? `${b.name} is at ${percent(ratio)} of its ${window} limit`
-          : enforced
-            ? `${b.name} has reached its ${window} limit`
-            : `${b.name} is over its ${window} limit`
-      const effect = enforced
-        ? 'This budget is enforced, so requests are blocked at the limit.'
-        : 'This budget is not enforced, so requests are not blocked.'
+      const stops = isEnforced(b)
+      const budget = `its ${limitMoney(b.budget_limit)} ${windowAdjective(b.budget_duration)} budget`
+      const over = ratio >= 1
       return {
         id: b.id,
-        title,
-        detail: `${money(b.total_spend ?? 0)} of ${money(b.budget_limit)} · resets ${resetsSoon(b, now)}. ${effect}`,
+        title: !over
+          ? `${b.name} has used ${percent(ratio)} of ${budget}`
+          : stops
+            ? `${b.name} has used up ${budget}`
+            : `${b.name} is over ${budget}`,
+        detail: `${
+          !over
+            ? stops
+              ? 'Requests stop at the limit.'
+              : 'Requests continue at the limit.'
+            : stops
+              ? 'Its requests are refused.'
+              : 'Requests still go through.'
+        } Resets ${resetsSoon(b, now)}.`,
         to: `/governance/budgets/${encodeURIComponent(b.id)}`,
       }
     })

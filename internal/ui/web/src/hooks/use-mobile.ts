@@ -18,9 +18,3 @@ function useMedia(query: string): boolean {
 export function useIsMobile(): boolean {
   return useMedia('(max-width: 767px)')
 }
-
-// Below 1024px the sidebar is a drawer, so the page gets the full width before content wraps.
-// Keep in step with the lg: classes in components/ui/sidebar.tsx.
-export function useSidebarIsDrawer(): boolean {
-  return useMedia('(max-width: 1023px)')
-}

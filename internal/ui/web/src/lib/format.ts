@@ -59,7 +59,19 @@ export const formatPercent = (ratio: number): Formatted => split(percent, ratio)
 export const formatLatency = (ms: number): Formatted =>
   ms < 1000 ? split(millis, ms) : split(seconds, ms / 1000)
 
-// $284.19 · below a dollar keep two significant digits: $0.0017
+// $284.19 · below ten cents (also after rounding) keep two significant digits: $0.0017
 export const formatUSD = (usd: number): Formatted => ({
-  value: (usd > 0 && usd < 1 ? cents : dollars).format(usd),
+  value: (usd > 0 && usd < 0.0995 ? cents : dollars).format(usd),
 })
+
+// A price for one unit: $3.00 · $0.075. A small price keeps the decimals it needs.
+export const formatPrice = (usd: number): string =>
+  usd.toLocaleString('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    maximumFractionDigits: usd < 1 ? 8 : 2,
+  })
+
+// One text: "842 ms", "14.2M", "1.8%". Only a unit of time stands apart from its number.
+export const formatText = ({ value, unit = '' }: Formatted): string =>
+  /^[a-z]/.test(unit) ? `${value} ${unit}` : value + unit

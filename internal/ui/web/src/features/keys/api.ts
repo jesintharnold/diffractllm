@@ -1,6 +1,6 @@
 import { useQuery, type QueryKey } from '@tanstack/react-query'
 import { API } from '@/app/endpoints'
-import { apiGet, apiSend } from '@/lib/api'
+import { apiDelete, apiGet, apiSend } from '@/lib/api'
 import { useWrite } from '@/lib/use-write'
 
 export interface ProviderConfig {
@@ -105,7 +105,6 @@ export const useUpdateRouting = () =>
     ({ id, body }: { id: string; body: RoutingUpdate }) =>
       apiSend<VirtualKey>('PUT', API.admin.virtualKeyRouting(id), body),
     REFRESH,
-    { wait: true },
   )
 
 export const useRotateKey = () =>
@@ -116,7 +115,6 @@ export const useSetKeyStatus = () =>
     ({ id, active }: { id: string; active: boolean }) =>
       apiSend<VirtualKey>('PUT', API.admin.virtualKeyStatus(id), { is_active: active }),
     REFRESH,
-    { wait: true },
   )
 
 // `expires_at` sets a new expiry; null removes it.
@@ -131,5 +129,6 @@ export const useSetKeyExpiry = () =>
     REFRESH,
   )
 
+// It does not wait: the page of the key is left at once, and reading the key again would fail.
 export const useDeleteKey = () =>
-  useWrite((id: string) => apiSend<undefined>('DELETE', API.admin.virtualKey(id)), REFRESH)
+  useWrite((id: string) => apiDelete(API.admin.virtualKey(id)), REFRESH, { wait: false })

@@ -1,12 +1,5 @@
 import { useCallback, useRef, useState, type ReactNode } from 'react'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Sheet } from '@/components/ui/sheet'
 import { ReportUnsaved } from '@/components/unsaved-changes'
 
@@ -38,26 +31,18 @@ export function GuardedSheet({
       >
         {children}
       </Sheet>
-      <AlertDialog open={asking} onOpenChange={setAsking}>
-        <AlertDialogContent>
-          <div className="flex flex-col gap-1.5">
-            <AlertDialogTitle>Discard your changes?</AlertDialogTitle>
-            <AlertDialogDescription>
-              What you entered here has not been saved.
-            </AlertDialogDescription>
-          </div>
-          <div className="flex justify-end gap-2">
-            <AlertDialogCancel>Keep editing</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                onOpenChange(false)
-              }}
-            >
-              Discard
-            </AlertDialogAction>
-          </div>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={asking}
+        onOpenChange={setAsking}
+        title="Discard your changes?"
+        text="What you entered here has not been saved."
+        cancel="Keep editing"
+        confirm="Discard"
+        onConfirm={() => {
+          setAsking(false)
+          onOpenChange(false)
+        }}
+      />
     </ReportUnsaved>
   )
 }

@@ -1,13 +1,14 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { API } from '@/app/endpoints'
-import type { RequestLogRow } from '@/features/metrics/api'
+import type { Affinity, RequestLogRow } from '@/features/metrics/api'
 import { ApiError, apiGet } from '@/lib/api'
-import { windowParams, type RangeWindow } from '@/lib/time-range'
+import { MAX_RANGE_MS, useRangeWindow, windowParams, type RangeWindow } from '@/lib/time-range'
 
 export const requestPath = (id: string) => `/observability/requests/${encodeURIComponent(id)}`
+export const sessionPath = (requestId: string) => `${requestPath(requestId)}/session`
 
 // What narrows the log. Empty means "any"; `q` is a piece of an id, client or model name.
-export type StatusFilter = '' | 'success' | 'error' | 'cancelled'
+export type StatusFilter = '' | 'success' | 'error' | '4xx' | '5xx' | 'cancelled'
 
 export interface RequestFilter {
   q: string
@@ -15,6 +16,7 @@ export interface RequestFilter {
   provider: string
   model: string
   client: string
+  session?: string // the id of one request: only the requests of its session
 }
 
 export const NO_FILTER: RequestFilter = { q: '', status: '', provider: '', model: '', client: '' }
@@ -27,12 +29,17 @@ export interface RequestPage {
   rows: RequestLogRow[]
 }
 
-export const REQUEST_PAGE_SIZE = 25
+export const REQUEST_PAGE_SIZE = 15
 
 // A live table asks for a new window every few seconds; the old ones are not worth keeping.
 const LIVE_GC_MS = 30_000
 
-export function useRequestLog(window: RangeWindow, filter: RequestFilter, page: number) {
+export function useRequestLog(
+  window: RangeWindow,
+  filter: RequestFilter,
+  page = 1,
+  limit = REQUEST_PAGE_SIZE,
+) {
   const params = {
     ...windowParams(window),
     q: filter.q,
@@ -40,8 +47,9 @@ export function useRequestLog(window: RangeWindow, filter: RequestFilter, page: 
     provider: filter.provider,
     model: filter.model,
     client: filter.client,
-    limit: REQUEST_PAGE_SIZE,
-    offset: (page - 1) * REQUEST_PAGE_SIZE,
+    session: filter.session,
+    limit,
+    offset: (page - 1) * limit,
   }
   return useQuery({
     queryKey: ['metrics', 'request-log', params],
@@ -49,6 +57,25 @@ export function useRequestLog(window: RangeWindow, filter: RequestFilter, page: 
     placeholderData: keepPreviousData,
     gcTime: LIVE_GC_MS,
   })
+}
+
+export const SESSION_PAGE_SIZE = 50
+
+// The requests of a session: the request log, over the longest range it accepts, around one request.
+export function useSessionLog({ id, started_at: at }: RequestDetail, page: number) {
+  const [middle, half] = [Date.parse(at), MAX_RANGE_MS / 2]
+  const window = { from: new Date(middle - half), to: new Date(middle + half) }
+  return useRequestLog(window, { ...NO_FILTER, session: id }, page, SESSION_PAGE_SIZE)
+}
+
+export const RECENT_ROWS = 10
+const RECENT_EVERY_MS = 10_000
+const LAST_HOUR = { kind: 'preset', preset: '1h' } as const
+
+// The newest requests of the last hour, asked again every 10 seconds while the tab is visible.
+// The period, the status filter and a selected bar of the page do not change it.
+export function useRecentRequests() {
+  return useRequestLog(useRangeWindow(LAST_HOUR, RECENT_EVERY_MS), NO_FILTER, 1, RECENT_ROWS)
 }
 
 // GET /v1/admin/metrics/requests/filters: the values that exist in the window, for the dropdowns.
@@ -83,6 +110,14 @@ export interface Stage {
   start_us: number
   end_us: number
   duration_us: number
+}
+
+// What session affinity did for this request.
+export interface RequestSession {
+  id: string
+  affinity: Affinity
+  source?: string
+  reason?: string
 }
 
 export interface RequestDetail {
@@ -126,6 +161,8 @@ export interface RequestDetail {
     request_id?: string
     headers?: Record<string, string>
   }
+  session?: RequestSession
+  pod?: string
   pipeline?: Stage[]
   cost: { total_usd: number; lines?: CostLine[] }
   tool_calls?: ToolCall[]

@@ -127,7 +127,7 @@ func (s *Store) UpdateProviderConfig(provider kinds.Provider, network transport.
 		}
 		row.Network = network
 		row.Proxy = proxy
-		row.IsConfigured = true
+		row.IsConfigured = !network.IsZero() || proxy != nil
 
 		if err := tx.Model(&row).
 			Select("network", "proxy", "is_configured").

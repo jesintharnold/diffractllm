@@ -3,7 +3,7 @@ import { render } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { vi } from 'vitest'
-import { SidebarProvider } from '@/components/ui/sidebar'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { TimezoneContext } from '@/lib/timezone'
 
 export const ZONE = 'Asia/Kolkata'
@@ -31,13 +31,13 @@ export function renderApp(ui: ReactNode, path = '/', at = path) {
   const view = render(
     <QueryClientProvider client={client}>
       <TimezoneContext value={{ zone: ZONE, setZone: () => undefined }}>
-        <SidebarProvider>
+        <TooltipProvider>
           <MemoryRouter initialEntries={[at]}>
             <Routes>
               <Route path={path} element={ui} />
             </Routes>
           </MemoryRouter>
-        </SidebarProvider>
+        </TooltipProvider>
       </TimezoneContext>
     </QueryClientProvider>,
   )

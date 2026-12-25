@@ -1,17 +1,48 @@
+import type { LucideIcon } from 'lucide-react'
 import * as React from 'react'
-import { cn } from 'cn'
+import { useField } from '@/components/ui/field'
+import { cn } from '@/lib/utils'
 
-function Input({ className, type, ...props }: React.ComponentProps<'input'>) {
+// The box that every control of a form shares, so inputs, selects and pickers line up.
+export const controlBox =
+  'flex h-9 w-full min-w-0 items-center gap-2 rounded-lg border border-border bg-background px-3 text-sm transition-[border-color,box-shadow] outline-none hover:border-input'
+export const controlFocus =
+  'focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring data-[state=open]:border-ring aria-invalid:border-status-5xx disabled:cursor-not-allowed disabled:opacity-50'
+
+// A text field. `prefix` ("$") and `unit` ("seconds") stand inside the box and are not part of the value.
+function Input({
+  className,
+  icon: Icon,
+  prefix,
+  unit,
+  end,
+  ...props
+}: Omit<React.ComponentProps<'input'>, 'prefix'> & {
+  icon?: LucideIcon
+  prefix?: string
+  unit?: string
+  end?: React.ReactNode // a control at the right edge
+}) {
+  const field = useField()
   return (
-    <input
-      type={type}
-      data-slot="input"
+    <div
       className={cn(
-        'h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base transition-colors outline-none file:inline-flex file:h-6 file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 md:text-sm dark:bg-input/30 dark:disabled:bg-input/80 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40',
+        controlBox,
+        'has-[input:focus-visible]:border-ring has-[input:focus-visible]:ring-1 has-[input:focus-visible]:ring-ring has-[input:disabled]:opacity-50 has-[input[aria-invalid=true]]:border-status-5xx has-[input[aria-invalid=true]]:ring-status-5xx',
         className,
       )}
-      {...props}
-    />
+    >
+      {Icon && <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />}
+      {prefix && <span className="-mr-1 text-muted-foreground">{prefix}</span>}
+      <input
+        data-slot="input"
+        className="h-full w-full min-w-0 flex-1 bg-transparent text-inherit outline-none [text-align:inherit] placeholder:text-muted-foreground disabled:cursor-not-allowed"
+        {...field}
+        {...props}
+      />
+      {unit && <span className="shrink-0 font-sans text-xs text-muted-foreground">{unit}</span>}
+      {end}
+    </div>
   )
 }
 

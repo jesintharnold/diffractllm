@@ -1,7 +1,6 @@
 import type { KeyList } from '@/features/keys/api'
-import { EXPIRY_WARNING_DAYS } from '@/features/providers/attention'
-import { expiresIn, expiryStamp } from '@/features/providers/expiry'
-import { calendarDaysBetween } from '@/lib/timezone'
+import { expiresIn, expiryDue, expiryStamp } from '@/lib/expiry'
+import { formatInZone } from '@/lib/timezone'
 
 export interface KeyIssue {
   id: string
@@ -31,14 +30,14 @@ export function keyIssues(list: KeyList, zone: string, now = new Date()): KeyIss
       issues.push({
         id: k.id,
         title: `${k.client_id} has expired`,
-        detail: `Expired ${expiryStamp(at, zone, now)}. Extend its expiry to let the client back in.`,
+        detail: `It stopped working on ${expiryStamp(at, zone, now)}. Set a later date to use it again.`,
         to,
       })
-    } else if (calendarDaysBetween(now, at, zone) <= EXPIRY_WARNING_DAYS) {
+    } else if (expiryDue(k.expires_at, zone, now)) {
       issues.push({
         id: k.id,
-        title: `${k.client_id} expires ${expiresIn(at, zone, now)}`,
-        detail: `${expiryStamp(at, zone, now)}. Extend its expiry, or the client loses access.`,
+        title: `${k.client_id} expires ${expiresIn(at, zone, now)} at ${formatInZone(at, zone, 'HH:mm')}`,
+        detail: 'Set a later date to keep it working.',
         to,
       })
     }

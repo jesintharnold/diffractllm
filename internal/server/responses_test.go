@@ -168,6 +168,7 @@ type captured struct {
 	usage      *kinds.Usage
 	pricing    *catalog.Pricing
 	tools      []kinds.ToolInvocation
+	finish     kinds.FinishReason
 	errCode    errs.ErrorCode
 	credential string
 }
@@ -181,7 +182,7 @@ func (h *captureHook) Execute(rctx *reqctx.DiffractLLMContext) *errs.DiffractLLM
 	if h.ch == nil { // a benchmark: capture nothing, so its numbers are the gateway's alone
 		return nil
 	}
-	c := captured{kind: rctx.RequestKind, status: rctx.ResponseStatus, cost: rctx.Cost, tools: slices.Clone(rctx.ToolInvocations)}
+	c := captured{kind: rctx.RequestKind, status: rctx.ResponseStatus, cost: rctx.Cost, tools: slices.Clone(rctx.ToolInvocations), finish: rctx.FinishReason}
 	if rctx.Usage != nil {
 		u := *rctx.Usage
 		c.usage = &u

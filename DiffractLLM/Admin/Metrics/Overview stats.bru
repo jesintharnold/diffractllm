@@ -23,6 +23,7 @@ docs {
   Overview tiles for the window.
 
   - `errors`: every result except `ok` and `client_abort` (401/403/429 count).
+  - `client_errors`: errors with a 4xx status. `server_errors`: every other error. Together they are `errors`.
   - `cancelled`: client hung up (`client_abort`), counted on its own.
   - `error_rate`: errors / requests, 0..1.
   - p95 / p99 only over requests that reached a provider.
@@ -32,6 +33,8 @@ docs {
   {
     "requests": 1284,
     "errors": 12,
+    "client_errors": 9,
+    "server_errors": 3,
     "cancelled": 3,
     "error_rate": 0.0093,
     "p95_latency_ms": 2140.5,

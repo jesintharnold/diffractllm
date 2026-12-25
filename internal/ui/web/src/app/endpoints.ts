@@ -16,7 +16,6 @@ export const API = {
     virtualKeyRotate: (keyId: string) => `/v1/admin/virtual-keys/${id(keyId)}/rotate`,
     virtualKeyStatus: (keyId: string) => `/v1/admin/virtual-keys/${id(keyId)}/status`,
     virtualKeyExpiry: (keyId: string) => `/v1/admin/virtual-keys/${id(keyId)}/expiry`,
-    models: '/v1/admin/models',
     credentials: '/v1/admin/credentials',
     providers: {
       list: '/v1/admin/providers',
@@ -47,7 +46,6 @@ export const API = {
       requestFilters: '/v1/admin/metrics/requests/filters',
       request: (eventId: string) => `/v1/admin/metrics/requests/${id(eventId)}`,
       payload: (eventId: string) => `/v1/admin/metrics/requests/${id(eventId)}/payload`,
-      topVirtualKeys: '/v1/admin/metrics/virtual-keys/top',
       virtualKeyUsage: '/v1/admin/metrics/virtual-keys/usage',
       providers: '/v1/admin/metrics/providers',
       credentials: '/v1/admin/metrics/credentials',

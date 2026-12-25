@@ -100,17 +100,18 @@ func TestChatStreamToolCallStatusFollowsTheFinishReason(t *testing.T) {
 	}
 }
 
+// Streamed or not, the answer names its credential and the request records why the model stopped.
 func TestChatReturnsTheServedCredential(t *testing.T) {
 	gw := newResponsesGateway(t)
 	gw.up.setStream(sse(chunkText, chunkStop, chunkUsage))
 
-	for _, body := range []string{
-		`{"model":"openai/gpt-4o","messages":[{"role":"user","content":"hi"}]}`,
-		`{"model":"openai/gpt-4o","messages":[{"role":"user","content":"hi"}],"stream":true}`,
+	for body, finish := range map[string]kinds.FinishReason{
+		`{"model":"openai/gpt-4o","messages":[{"role":"user","content":"hi"}]}`:               kinds.FinishToolCalls,
+		`{"model":"openai/gpt-4o","messages":[{"role":"user","content":"hi"}],"stream":true}`: kinds.FinishStop,
 	} {
 		code, header, out := gw.do(t, http.MethodPost, chatPath, gw.key, "", body)
 		require.Equal(t, http.StatusOK, code, string(out))
 		assert.Contains(t, []string{"cred-a", "cred-b"}, header.Get(reqctx.HeaderCredentialID), body)
-		gw.hook.next(t)
+		assert.Equal(t, finish, gw.hook.next(t).finish, body)
 	}
 }
