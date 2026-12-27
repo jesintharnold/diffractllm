@@ -59,6 +59,7 @@ const (
 	colHeaders
 	colPayloadState
 	colGatewayPod
+	colLLMToolResults
 	numEventCols
 )
 
@@ -113,6 +114,7 @@ var eventColumnNames = [numEventCols]string{
 	colHeaders:                   "headers",
 	colPayloadState:              "payload_state",
 	colGatewayPod:                "gateway_pod",
+	colLLMToolResults:            "llm_tool_results",
 }
 
 var eventPayloadColNames = []string{
@@ -189,6 +191,7 @@ func (e *MetricEvent) toAppenderValues(dst []driver.Value) error {
 		dst[colLLMStream] = l.Stream
 		dst[colLLMFinishReason] = nullCheck(l.FinishReason)
 		dst[colLLMToolCalls] = js(l.ToolCalls)
+		dst[colLLMToolResults] = js(l.ToolResults)
 		dst[colLLMParams] = rawJSON(l.Params)
 		dst[colLLMPricing] = js(l.Pricing)
 

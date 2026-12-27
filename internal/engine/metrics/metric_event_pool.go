@@ -100,6 +100,9 @@ func (e *MetricEvent) fill(rctx *reqctx.DiffractLLMContext) {
 		e.LLM.Usage = &usage
 	}
 	e.LLM.ToolCalls = slices.Clone(rctx.ToolInvocations) // the context goes back to its pool
+	if rctx.RequestKind == kinds.ChatRequest || rctx.RequestKind == kinds.ResponsesRequest {
+		e.LLM.ToolResults = kinds.ToolResultIDs(rctx.BodyBytes)
+	}
 
 	e.PayloadState = PayloadNone
 }

@@ -166,10 +166,11 @@ export interface RequestDetail {
   pipeline?: Stage[]
   cost: { total_usd: number; lines?: CostLine[] }
   tool_calls?: ToolCall[]
-  payload_state: 'none' | 'ready' | 'truncated'
+  payload_state: 'none' | 'ready' | 'truncated' | 'dropped'
 }
 
-// One tool call the model made: metadata only, never its arguments or output.
+// One tool call since the latest user message. Its input is in the answer of called_in, and the output of an
+// app's tool is in the request result_in.
 export interface ToolCall {
   api: 'chat' | 'responses'
   response_id?: string
@@ -182,6 +183,9 @@ export interface ToolCall {
   call_id?: string
   container_id?: string
   status?: string // completed, incomplete, in_progress, ...
+  duration_us?: number
+  called_in: string
+  result_in?: string
 }
 
 // A request that is not stored (yet, or any more) is a 404 the page explains; retrying will not help.
@@ -206,7 +210,7 @@ export interface RequestPayload {
 
 export const isNotFound = (error: unknown) => error instanceof ApiError && error.status === 404
 
-// Fetched only when the admin asks to see it: bodies can be large and hold customer content.
+// Bodies can be large, so the pages of one request share them, and nothing else asks for them.
 export function useRequestPayload(eventId: string, enabled: boolean) {
   return useQuery({
     queryKey: ['metrics', 'request-payload', eventId],

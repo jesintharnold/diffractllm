@@ -189,7 +189,7 @@ func TestPayloadModeFullKeepsBothBodies(t *testing.T) {
 	assert.Equal(t, "ready", d.PayloadState)
 }
 
-// A body over the cap is clipped and kept as a JSON string; the batch still writes.
+// A body over the cap loses the middle of its long strings and stays JSON.
 func TestOversizedBodyIsClippedNotDropped(t *testing.T) {
 	m, store := payloadEngine(t, config.PayloadModeFull, 1)
 	big := `{"messages":"` + strings.Repeat("x", 4096) + `"}`
@@ -197,10 +197,9 @@ func TestOversizedBodyIsClippedNotDropped(t *testing.T) {
 
 	p, err := m.GetPayloadByID(context.Background(), id)
 	require.NoError(t, err)
-	var clipped string
+	var clipped struct{ Messages string }
 	require.NoError(t, json.Unmarshal(p.ClientRequest, &clipped))
-	assert.Len(t, clipped, 1024)
-	assert.True(t, strings.HasPrefix(clipped, `{"messages":"xxx`))
+	assert.Contains(t, clipped.Messages, "xxx ... 3584 bytes cut ... xxx")
 
 	d, err := m.GetRequestDetailByID(context.Background(), id)
 	require.NoError(t, err)
@@ -227,4 +226,42 @@ func TestCapturedBodyIsACopy(t *testing.T) {
 
 	rc.BodyBytes[2] = 'Z'
 	assert.Equal(t, `{"a":1}`, string(e.Payload.ClientRequest))
+}
+
+func TestClipKeepsTheShape(t *testing.T) {
+	long := strings.Repeat(`é\n\u00e9\"`, 5000)
+	body := `{"messages":[{"role":"user","content":"first"},{"role":"tool","content":"` + long + `"},{"role":"user","content":"last"}]}`
+	out, cut := clip([]byte(body), 16<<10)
+	assert.True(t, cut)
+	assert.LessOrEqual(t, len(out), 16<<10)
+	var got struct{ Messages []struct{ Content string } }
+	require.NoError(t, json.Unmarshal(out, &got))
+	require.Len(t, got.Messages, 3)
+	assert.Equal(t, "last", got.Messages[2].Content)
+	assert.Regexp(t, `^é\\né".* \.\.\. \d+ bytes cut \.\.\. .*é"$`, strings.ReplaceAll(got.Messages[1].Content, "\n", `\n`))
+	assert.NotContains(t, got.Messages[1].Content, "\uFFFD")
+
+	for _, broken := range []string{`{"a":"` + long, strings.Repeat("[1],", 9000), `"\u` + strings.Repeat("x", 20000), strings.Repeat(`\`, 20001)} {
+		out, cut = clip([]byte(broken), 16<<10)
+		assert.True(t, cut)
+		assert.Len(t, out, 16<<10)
+	}
+}
+
+func TestBodiesOverTheMemoryLimitAreDropped(t *testing.T) {
+	b := NewMetricEventBuffer(100)
+	event := func(size int) *MetricEvent {
+		return &MetricEvent{PayloadState: PayloadReady, Payload: &EventPayload{ClientRequest: make([]byte, size)}}
+	}
+	n, _ := b.Append(event(1))
+	assert.Equal(t, 1, n)
+	b.Append(event(maxPayloadBytes - 1))
+	over := event(1)
+	_, ok := b.Append(over)
+	assert.True(t, ok, "the event stays")
+	assert.Nil(t, over.Payload)
+	assert.Equal(t, PayloadDropped, over.PayloadState)
+	b.Drain()
+	n, _ = b.Append(event(1))
+	assert.Equal(t, 1, n)
 }

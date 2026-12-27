@@ -3,6 +3,7 @@ package metrics
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -539,7 +540,7 @@ func TestRequestDetailReturnsToolCalls(t *testing.T) {
 
 	d, err := newTestEngine(store, 10).GetRequestDetailByID(context.Background(), "t1")
 	require.NoError(t, err)
-	assert.Equal(t, calls, d.ToolCalls)
+	assert.Equal(t, []DetailToolCall{{ToolInvocation: calls[0], CalledIn: "t1"}, {ToolInvocation: calls[1], CalledIn: "t1"}}, d.ToolCalls)
 
 	d, err = newTestEngine(store, 10).GetRequestDetailByID(context.Background(), "t2")
 	require.NoError(t, err)
@@ -599,4 +600,47 @@ func TestSessionInDetailAndLog(t *testing.T) {
 	assert.Equal(t, int64(1), log("n1", 0, 10).Total)
 	assert.Empty(t, log("none", 0, 10).Rows, "no session")
 	assert.Empty(t, log("missing", 0, 10).Rows, "no such request")
+}
+
+func TestToolCallsFollowTheTurn(t *testing.T) {
+	store := newTestStore(t)
+	step := func(id, key string, at time.Duration, results []string, calls ...string) *MetricEvent {
+		e := seedEvent(id, at, ResultOK, 200, time.Second, "openai")
+		e.Governance.VirtualKeyID, e.LLM.ToolResults = key, results
+		for _, c := range calls {
+			e.LLM.ToolCalls = append(e.LLM.ToolCalls, kinds.ToolInvocation{CallID: c, Name: "tool-" + c, Executor: kinds.ToolExecutorClient})
+		}
+		return e
+	}
+	require.NoError(t, store.Write(context.Background(), []*MetricEvent{
+		step("s1", "vk-1", 0, nil, "a", "b"),
+		step("other", "vk-2", 2*time.Second, []string{"a"}, "a"),
+		step("s2", "vk-1", 3*time.Second, []string{"a", "b"}, "c"),
+		step("s3", "vk-1", 5*time.Second, []string{"a", "b", "c"}),
+		// previous_response_id: each request holds only its newest result.
+		step("p1", "vk-4", 20*time.Second, nil, "x"),
+		step("p2", "vk-4", 22*time.Second, []string{"x"}, "y"),
+		step("p3", "vk-4", 24*time.Second, []string{"y"}),
+		// A model server that starts its ids again in each answer.
+		step("r1", "vk-3", 10*time.Second, nil, "0"),
+		step("r2", "vk-3", 13*time.Second, []string{"0"}, "0"),
+		step("r3", "vk-3", 17*time.Second, []string{"0"}),
+	}))
+	list := func(id string) (out []string) {
+		d, err := store.GetRequestDetailByID(context.Background(), id)
+		require.NoError(t, err)
+		for _, c := range d.ToolCalls {
+			out = append(out, fmt.Sprintf("%s %s>%s %d", c.Name, c.CalledIn, c.ResultIn, c.DurationUS/1000))
+		}
+		return out
+	}
+	all := []string{"tool-a s1>s2 2000", "tool-b s1>s2 2000", "tool-c s2>s3 1000"}
+	assert.Equal(t, all, list("s3"))
+	assert.Equal(t, all, list("s2"))
+	assert.Equal(t, all[:2], list("s1"))
+	assert.Equal(t, []string{"tool-a other> 0"}, list("other"))
+	assert.Equal(t, []string{"tool-0 r1>r2 2000"}, list("r1"))
+	assert.Equal(t, []string{"tool-0 r1>r2 2000", "tool-0 r2>r3 3000"}, list("r2"))
+	assert.Equal(t, []string{"tool-0 r1>r2 2000", "tool-0 r2>r3 3000"}, list("r3"))
+	assert.Equal(t, []string{"tool-x p1>p2 1000", "tool-y p2>p3 1000"}, list("p3"))
 }

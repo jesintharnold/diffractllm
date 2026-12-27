@@ -3,6 +3,7 @@ package server
 import (
 	"net/http"
 
+	"github.com/bytedance/sonic"
 	"go.uber.org/zap"
 
 	"diffractllm/internal/catalog"
@@ -43,8 +44,17 @@ func (ds *DiffractLLMServer) chatCompletion(
 
 		ctx := rctx.Context()
 
-		var invocations kinds.ChatToolInvocationCollector
-		defer func() { rctx.ToolInvocations = invocations.Invocations() }()
+		invocations := kinds.ChatToolInvocationCollector{KeepAnswer: ds.metrics.KeepsAnswers()}
+		var envelope kinds.ChatResponseEnvelope
+		defer func() {
+			rctx.ToolInvocations = invocations.Invocations()
+			if invocations.KeepAnswer && envelope.ID != "" {
+				envelope.Object, envelope.Usage = "chat.completion", rctx.Usage
+				rctx.ResponseBody, _ = sonic.Marshal(kinds.DiffractLLMChatCompletionResponse{
+					ChatResponseEnvelope: envelope, Choices: []kinds.ChatResponseChoice{invocations.Answer(rctx.FinishReason)},
+				})
+			}
+		}()
 
 		for chunk := range streamResCh {
 			select {
@@ -79,7 +89,13 @@ func (ds *DiffractLLMServer) chatCompletion(
 			if len(chunk.Choices) > 0 && chunk.Choices[0].FinishReason != nil {
 				rctx.FinishReason = *chunk.Choices[0].FinishReason
 			}
+			if envelope.ID == "" {
+				envelope = chunk.ChatResponseEnvelope
+			}
 			for i := range chunk.Choices {
+				if chunk.Choices[i].Index == 0 {
+					invocations.AddText(&chunk.Choices[i].Delta)
+				}
 				if deltas := chunk.Choices[i].Delta.ToolCalls; len(deltas) > 0 {
 					invocations.Add(chunk.ID, chunk.Choices[i].Index, deltas)
 				}

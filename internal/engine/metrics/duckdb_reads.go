@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -278,14 +279,14 @@ func (ds *DuckDBStore) GetRequestDetailByID(ctx context.Context, id string) (*Re
 		coalesce(usage_detail::VARCHAR, ''), coalesce(headers::VARCHAR, ''), payload_state,
 		coalesce(llm_tool_calls::VARCHAR, ''), coalesce(gateway_pod, ''),
 		coalesce(routing_session_id, ''), coalesce(routing_affinity, ''), coalesce(routing_affinity_source, ''),
-		coalesce(routing_affinity_reason, '')
+		coalesce(routing_affinity_reason, ''), coalesce(llm_tool_results::VARCHAR, '')
 	FROM events WHERE id = $1`
 
 	var d RequestDetail
 	var e DetailError
 	var s DetailSession
 	var latencyUS, ttfbUS, ttftUS, nano int64
-	var stages, pricing, usage, headers, toolCalls string
+	var stages, pricing, usage, headers, toolCalls, toolResults string
 	err := ds.db.QueryRowContext(ctx, q, id).Scan(
 		&d.ID, &d.RequestID, &d.StartedAt, &d.RequestKind, &d.Endpoint,
 		&d.Result, &d.HTTPStatus, &latencyUS, &ttfbUS, &ttftUS,
@@ -298,7 +299,7 @@ func (ds *DuckDBStore) GetRequestDetailByID(ctx context.Context, id string) (*Re
 		&d.Context.Credential, &d.Context.RoutingMode,
 		&d.Upstream.HTTPStatus, &d.Upstream.Attempts,
 		&nano, &stages, &pricing, &usage, &headers, &d.PayloadState, &toolCalls, &d.Pod,
-		&s.ID, &s.Affinity, &s.Source, &s.Reason)
+		&s.ID, &s.Affinity, &s.Source, &s.Reason, &toolResults)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -329,8 +330,14 @@ func (ds *DuckDBStore) GetRequestDetailByID(ctx context.Context, id string) (*Re
 			return nil, fmt.Errorf("request detail %s stages: %w", id, err)
 		}
 	}
-	if toolCalls != "" && toolCalls != "null" {
-		if err := sonic.UnmarshalString(toolCalls, &d.ToolCalls); err != nil {
+	if toolCalls != "" || toolResults != "" {
+		resultIDs := []string{}
+		if toolResults != "" {
+			if err := sonic.UnmarshalString(toolResults, &resultIDs); err != nil {
+				return nil, fmt.Errorf("request detail %s tool results: %w", id, err)
+			}
+		}
+		if d.ToolCalls, err = ds.toolCalls(ctx, &d, resultIDs); err != nil {
 			return nil, fmt.Errorf("request detail %s tool calls: %w", id, err)
 		}
 	}
@@ -346,6 +353,143 @@ func (ds *DuckDBStore) GetRequestDetailByID(ctx context.Context, id string) (*Re
 		d.Cost.Lines = catalog.CostBreakdown(p, u)
 	}
 	return &d, nil
+}
+
+const (
+	toolCallWindow   = 24 * time.Hour
+	maxToolCallSteps = 200
+	maxTurnLookups   = 50
+)
+
+type madeCall struct {
+	CallID  string `json:"call_id"`
+	Request string `json:"request"`
+	At      int64  `json:"at"`
+}
+
+// toolTurn is what a walk back through the requests of one turn has found so far.
+type toolTurn struct {
+	calls  []DetailToolCall
+	made   []madeCall
+	ended  map[string]time.Time // by request
+	open   []string             // results whose call is not found yet
+	known  []string             // every result id looked for
+	before time.Time
+}
+
+func (ds *DuckDBStore) toolCalls(ctx context.Context, d *RequestDetail, resultIDs []string) ([]DetailToolCall, error) {
+	turn := &toolTurn{
+		ended: map[string]time.Time{}, open: resultIDs, known: slices.Clone(resultIDs),
+		before: d.StartedAt.Add(time.Microsecond),
+	}
+	for range maxTurnLookups {
+		more, err := ds.findCalls(ctx, d, turn)
+		if err != nil {
+			return nil, err
+		}
+		if !more {
+			break
+		}
+	}
+	if len(turn.calls) == 0 {
+		return nil, nil
+	}
+	return turn.calls, ds.findResults(ctx, d, turn)
+}
+
+// findCalls goes back from the newest request: some model servers use a call id again, so an id means its
+// latest call. more is true at a request with new result ids, as each has with previous_response_id.
+func (ds *DuckDBStore) findCalls(ctx context.Context, d *RequestDetail, turn *toolTurn) (more bool, err error) {
+	ids, err := sonic.MarshalString(turn.open)
+	if err != nil {
+		return false, err
+	}
+	rows, err := ds.db.QueryContext(ctx, `SELECT id, started_at, timing_total_us, llm_tool_calls::VARCHAR, coalesce(llm_tool_results::VARCHAR, '[]')
+	FROM events
+	WHERE llm_tool_calls IS NOT NULL AND started_at >= $1 AND started_at < $2
+		AND governance_virtual_key_id IS NOT DISTINCT FROM $3
+		AND (id = $4 OR list_has_any(json_extract_string(llm_tool_calls, '$[*].call_id'), from_json($5, '["VARCHAR"]')))
+	ORDER BY started_at DESC, id = $4 DESC LIMIT $6`,
+		d.StartedAt.Add(-toolCallWindow), turn.before, nullCheck(d.Context.VirtualKeyID), d.ID, ids, maxToolCallSteps)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+
+	for rows.Next() && !more {
+		var id, rawCalls, rawResults string
+		var at time.Time
+		var tookUS int64
+		var calls []kinds.ToolInvocation
+		var results []string
+		if err := rows.Scan(&id, &at, &tookUS, &rawCalls, &rawResults); err != nil {
+			return false, err
+		}
+		if err := errors.Join(sonic.UnmarshalString(rawCalls, &calls), sonic.UnmarshalString(rawResults, &results)); err != nil {
+			return false, err
+		}
+		if id != d.ID {
+			left := slices.DeleteFunc(slices.Clone(turn.open), func(open string) bool {
+				return slices.ContainsFunc(calls, func(c kinds.ToolInvocation) bool { return c.CallID == open })
+			})
+			if len(left) == len(turn.open) {
+				continue
+			}
+			turn.open = append(left, results...)
+			for _, result := range results {
+				if !slices.Contains(turn.known, result) {
+					turn.known, more = append(turn.known, result), true
+				}
+			}
+		}
+		turn.before, turn.ended[id] = at, at.Add(time.Duration(tookUS)*time.Microsecond)
+		step := make([]DetailToolCall, 0, len(calls)+len(turn.calls))
+		for _, call := range calls {
+			step = append(step, DetailToolCall{ToolInvocation: call, CalledIn: id})
+			turn.made = append(turn.made, madeCall{CallID: call.CallID, Request: id, At: at.UnixMicro()})
+		}
+		turn.calls = append(step, turn.calls...)
+	}
+	return more, rows.Err()
+}
+
+// findResults sets ResultIn to the first request after a call that holds its result.
+func (ds *DuckDBStore) findResults(ctx context.Context, d *RequestDetail, turn *toolTurn) error {
+	made, err := sonic.MarshalString(turn.made)
+	if err != nil {
+		return err
+	}
+	rows, err := ds.db.QueryContext(ctx, `WITH made AS (
+		SELECT unnest(from_json($4, '[{"call_id":"VARCHAR","request":"VARCHAR","at":"BIGINT"}]'), recursive := true)
+	), results AS (
+		SELECT id, started_at, unnest(from_json(llm_tool_results, '["VARCHAR"]')) AS call_id
+		FROM events
+		WHERE llm_tool_results IS NOT NULL AND started_at BETWEEN $1 AND $2
+			AND governance_virtual_key_id IS NOT DISTINCT FROM $3
+	)
+	SELECT made.request, call_id, arg_min(results.id, started_at), min(started_at)
+	FROM made JOIN results USING (call_id)
+	WHERE epoch_us(started_at) > made.at
+	GROUP BY made.request, call_id`,
+		d.StartedAt.Add(-toolCallWindow), d.StartedAt.Add(toolCallWindow), nullCheck(d.Context.VirtualKeyID), made)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var calledIn, callID, resultIn string
+		var at time.Time
+		if err := rows.Scan(&calledIn, &callID, &resultIn, &at); err != nil {
+			return err
+		}
+		for i := range turn.calls {
+			if call := &turn.calls[i]; call.CallID == callID && call.CalledIn == calledIn {
+				call.ResultIn, call.DurationUS = resultIn, max(at.Sub(turn.ended[calledIn]).Microseconds(), 0)
+			}
+		}
+	}
+	return rows.Err()
 }
 
 func (ds *DuckDBStore) GetPayloadByID(ctx context.Context, id string) (*EventPayload, error) {

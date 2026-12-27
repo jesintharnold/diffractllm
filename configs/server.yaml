@@ -55,4 +55,4 @@ metrics_engine:
   max_page: 200
   max_window: 2160h
   payload_mode: errors_only   # none | errors_only | full
-  payload_max_kb: 16
+  payload_max_kb: 256

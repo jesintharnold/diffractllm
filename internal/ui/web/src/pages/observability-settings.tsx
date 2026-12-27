@@ -41,7 +41,7 @@ const COLUMNS: [SettingsGroup[], SettingsGroup[]] = [
         {
           key: 'payload_mode',
           label: 'Record bodies',
-          detail: 'Bodies can contain customer data',
+          detail: 'Full keeps every prompt, answer and tool call. They can contain customer data',
           kind: 'choice',
           options: [
             { value: 'none', label: 'None' },
@@ -60,7 +60,7 @@ const COLUMNS: [SettingsGroup[], SettingsGroup[]] = [
         number(
           'payload_max_kb',
           'Largest body',
-          'Longer bodies are cut at this size',
+          'Long texts in larger bodies are shortened',
           'KB',
           1,
           10_240,

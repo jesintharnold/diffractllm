@@ -83,6 +83,7 @@ type EventLLM struct {
 	Pricing        *catalog.Pricing       `json:"pricing,omitempty"`
 	FinishReason   string                 `json:"finish_reason,omitempty"`
 	ToolCalls      []kinds.ToolInvocation `json:"tool_calls,omitempty"`
+	ToolResults    []string               `json:"tool_results,omitempty"`
 }
 
 type EventPayload struct {

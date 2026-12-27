@@ -116,10 +116,16 @@ type RequestDetail struct {
 	Pipeline []EventStage   `json:"pipeline,omitempty"`
 	Cost     DetailCost     `json:"cost"`
 
-	// ToolCalls are the calls the model made: name, call id, status. Never their arguments or output.
-	ToolCalls []kinds.ToolInvocation `json:"tool_calls,omitempty"`
+	// ToolCalls are the calls since the latest user message, this answer's included. Never their input or output.
+	ToolCalls []DetailToolCall `json:"tool_calls,omitempty"`
 
-	PayloadState string `json:"payload_state"` // none | ready | truncated: whether /payload has bodies
+	PayloadState string `json:"payload_state"` // none | ready | truncated | dropped: whether /payload has bodies
+}
+
+type DetailToolCall struct {
+	kinds.ToolInvocation
+	CalledIn string `json:"called_in"`
+	ResultIn string `json:"result_in,omitempty"`
 }
 
 type DetailError struct {

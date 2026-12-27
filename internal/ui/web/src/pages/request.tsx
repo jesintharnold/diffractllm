@@ -15,6 +15,8 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { isNotFound, useRequestDetail, type RequestDetail } from '@/features/requests/api'
 import { useContextNames } from '@/features/requests/detail/context-names'
+import { toolCallCounts } from '@/features/requests/detail/content'
+import { ConversationCard } from '@/features/requests/detail/conversation'
 import { CostCard } from '@/features/requests/detail/cost'
 import { DetailsCard } from '@/features/requests/detail/details-card'
 import { RequestPath } from '@/features/requests/detail/path'
@@ -45,6 +47,7 @@ function useBack() {
 }
 
 function numbers(d: RequestDetail): Kpi[] {
+  const calls = d.tool_calls ?? []
   const { input = 0, output = 0, cached_input: cached = 0, billed = 0 } = d.tokens
   return [
     {
@@ -62,14 +65,20 @@ function numbers(d: RequestDetail): Kpi[] {
       value: billed > 0 ? formatCount(billed) : undefined,
       detail: billed > 0 ? `${formatCount(input)} in, ${formatCount(output)} out` : undefined,
     },
-    {
-      label: 'Cached input',
-      value: input > 0 ? formatCount(cached) : undefined,
-      detail:
-        input > 0
-          ? `${formatText(formatPercent(Math.min(cached / input, 1)))} of input`
-          : undefined,
-    },
+    calls.length > 0
+      ? {
+          label: 'Tool calls',
+          value: formatCount(calls.length),
+          detail: toolCallCounts(calls),
+        }
+      : {
+          label: 'Cached input',
+          value: input > 0 ? formatCount(cached) : undefined,
+          detail:
+            input > 0
+              ? `${formatText(formatPercent(Math.min(cached / input, 1)))} of input`
+              : undefined,
+        },
     {
       label: 'Cost',
       value: formatUSD(d.cost.total_usd).value,
@@ -160,6 +169,10 @@ function Shown({ detail: d }: { detail: RequestDetail }) {
           <Waterfall detail={d} spans={spans} names={names} />
         )}
       </Card>
+      {(d.request_kind === 'chat' || d.request_kind === 'responses') && (
+        <ConversationCard detail={d} />
+      )}
+      {calls.length > 0 && <ToolCallsCard detail={d} calls={calls} />}
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-4">
           {d.session ? (
@@ -170,7 +183,6 @@ function Shown({ detail: d }: { detail: RequestDetail }) {
           ) : (
             <CostCard detail={d} />
           )}
-          {calls.length > 0 && <ToolCallsCard calls={calls} />}
           <PayloadCard detail={d} />
         </div>
         <DetailsCard detail={d} names={names} />
@@ -179,7 +191,7 @@ function Shown({ detail: d }: { detail: RequestDetail }) {
   )
 }
 
-// 08.2 · one request: where it went, how long each step took, what it cost, and its bodies on demand.
+// 08.2 · one request: where it went, how long each step took, what was asked and answered, and what it cost.
 export default function RequestPage() {
   const { id = '' } = useParams()
   const request = useRequestDetail(id)

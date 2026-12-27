@@ -1,7 +1,9 @@
 package kinds
 
 import (
+	"bytes"
 	"cmp"
+	"slices"
 	"strings"
 
 	"github.com/bytedance/sonic"
@@ -23,7 +25,7 @@ const (
 	ToolAPIResponses ToolAPI = "responses"
 )
 
-// ToolInvocation is one tool call a model made: metadata only, never the arguments or the output.
+// ToolInvocation is one tool call a model made: metadata only. Its input and output are in the stored bodies.
 type ToolInvocation struct {
 	API         ToolAPI      `json:"api"`
 	ResponseID  string       `json:"response_id,omitempty"`
@@ -36,6 +38,8 @@ type ToolInvocation struct {
 	CallID      string       `json:"call_id,omitempty"`
 	ContainerID string       `json:"container_id,omitempty"`
 	Status      string       `json:"status,omitempty"`
+	StartUS     int64        `json:"-"` // when a provider tool began in a stream; only to work out DurationUS
+	DurationUS  int64        `json:"duration_us,omitempty"`
 }
 
 // ResponsesToolCallType maps function_call to function, custom_tool_call to custom, web_search_call to web_search.
@@ -170,6 +174,10 @@ type ChatToolInvocationCollector struct {
 	invocations []ToolInvocation
 	choices     []int       // the choice index of each invocation
 	index       map[int]int // choice index << 16 | tool call index -> position
+
+	KeepAnswer bool
+	text       []byte
+	inputs     [][]byte
 }
 
 // Finish sets the status of a choice's calls from its finish_reason.
@@ -193,6 +201,7 @@ func (c *ChatToolInvocationCollector) Add(responseID string, choiceIndex int, de
 			if inv := &c.invocations[pos]; inv.Name == "" && delta.Function != nil && delta.Function.Name != nil {
 				inv.Name = *delta.Function.Name
 			}
+			c.addInput(pos, delta)
 			continue
 		}
 		inv, ok := chatToolInvocation(responseID, delta)
@@ -206,7 +215,95 @@ func (c *ChatToolInvocationCollector) Add(responseID string, choiceIndex int, de
 		c.index[key] = len(c.invocations)
 		c.invocations = append(c.invocations, inv)
 		c.choices = append(c.choices, choiceIndex)
+		c.inputs = append(c.inputs, nil)
+		c.addInput(len(c.inputs)-1, delta)
 	}
 }
 
+func (c *ChatToolInvocationCollector) addInput(pos int, delta *ToolCall) {
+	switch {
+	case !c.KeepAnswer:
+	case delta.Function != nil:
+		c.inputs[pos] = append(c.inputs[pos], delta.Function.Arguments...)
+	case delta.Custom != nil:
+		c.inputs[pos] = append(c.inputs[pos], delta.Custom.Input...)
+	}
+}
+
+func (c *ChatToolInvocationCollector) AddText(delta *ChatMessageDelta) {
+	for _, s := range [...]*string{delta.Content, delta.Refusal} {
+		if c.KeepAnswer && s != nil {
+			c.text = append(c.text, *s...)
+		}
+	}
+}
+
+func (c *ChatToolInvocationCollector) Answer(reason FinishReason) ChatResponseChoice {
+	msg := DiffractLLMChatMessage{Role: RoleAssistant}
+	if len(c.text) > 0 {
+		text := string(c.text)
+		msg.Content = ChatContent{{Type: ContentText, Text: &text}}
+	}
+	for i := range c.invocations {
+		if c.choices[i] != 0 {
+			continue
+		}
+		inv, input := &c.invocations[i], string(c.inputs[i])
+		call := ToolCall{ID: &inv.CallID, Type: &inv.Type}
+		if inv.Type == "custom" {
+			call.Custom = &ToolCustomCall{Name: inv.Name, Input: input}
+		} else {
+			call.Function = &ToolFunctionCall{Name: &inv.Name, Arguments: input}
+		}
+		msg.ToolCalls = append(msg.ToolCalls, call)
+	}
+	if reason == "" {
+		return ChatResponseChoice{Message: msg}
+	}
+	return ChatResponseChoice{Message: msg, FinishReason: &reason}
+}
+
 func (c *ChatToolInvocationCollector) Invocations() []ToolInvocation { return c.invocations }
+
+const maxToolResults = 100
+
+// ToolResultIDs returns the call ids of the tool results after the latest user message, oldest first.
+func ToolResultIDs(body []byte) []string {
+	if !bytes.Contains(body, []byte(`call_id"`)) {
+		return nil
+	}
+	type item struct {
+		Type       string `json:"type"`
+		Role       Role   `json:"role"`
+		CallID     string `json:"call_id"`
+		ToolCallID string `json:"tool_call_id"`
+	}
+	var chat struct {
+		Messages []item `json:"messages"`
+	}
+	var responses struct {
+		Input []item `json:"input"`
+	}
+	// Input can be a plain string, which holds no results: that error is not one.
+	if sonic.Unmarshal(body, &chat) != nil || len(chat.Messages) == 0 {
+		_ = sonic.Unmarshal(body, &responses)
+	}
+	items := append(chat.Messages, responses.Input...)
+
+	var ids []string
+walk:
+	for i := len(items) - 1; i >= 0 && len(ids) < maxToolResults; i-- {
+		it := &items[i]
+		switch {
+		case it.ToolCallID != "":
+			ids = append(ids, it.ToolCallID)
+		case it.CallID != "" && strings.HasSuffix(it.Type, "_output"):
+			ids = append(ids, it.CallID)
+		// A user message can follow the results it comes with; an answer before any result ends an older turn.
+		case it.Role == RoleUser && len(ids) > 0, it.Role == RoleAssistant && len(ids) == 0:
+			break walk
+		}
+	}
+	slices.Reverse(ids)
+	return ids
+}

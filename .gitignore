@@ -40,6 +40,15 @@ AGENTS.md
 _review/
 brand
 
+# Track the product README and its light and dark logos.
+!/README.md
+!/brand/
+/brand/*
+!/brand/svg/
+/brand/svg/*
+!/brand/svg/lockup-horizontal-on-light.svg
+!/brand/svg/lockup-horizontal-on-dark.svg
+
 agentkit
 .trail
 opencode.json

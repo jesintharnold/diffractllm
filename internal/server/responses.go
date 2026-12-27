@@ -278,7 +278,12 @@ func (ds *DiffractLLMServer) responses(
 			if ev.Error == nil && !ev.Type.IsTerminal() {
 				continue
 			}
-			// A terminal or error event ends the stream; usage comes only with the terminal event.
+			// A terminal or error event ends the stream; usage and the whole answer come only with the terminal event.
+			if ev.Type.IsTerminal() && ds.metrics.KeepsAnswers() {
+				if whole, rerr := sonic.Get(ev.Raw, "response"); rerr == nil {
+					rctx.ResponseBody, _ = whole.MarshalJSON()
+				}
+			}
 			if ev.Type.IsTerminal() && ev.Response != nil {
 				rctx.FinishReason = kinds.FinishReason(ev.Response.Status)
 				rctx.Usage.AddToolUsage(ev.Response.ToolUsage, rctx.ToolInvocations, req.Tools)

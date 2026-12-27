@@ -1,5 +1,5 @@
 import { ChevronRight } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { InlineAlert } from '@/components/inline-alert'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -36,6 +36,7 @@ export function DataTable<T>({
   rowKey,
   rowHref,
   onRow,
+  expand,
   rowLabel,
   linkState,
   dim,
@@ -53,6 +54,7 @@ export function DataTable<T>({
   rowKey: (row: T) => string
   rowHref?: (row: T) => string
   onRow?: (row: T) => void // opens a panel instead of a page
+  expand?: (row: T) => ReactNode
   rowLabel?: (row: T) => string // what the row opens, for a screen reader
   linkState?: unknown
   dim?: (row: T) => boolean // quiet text: something that is turned off
@@ -70,7 +72,8 @@ export function DataTable<T>({
       SHOWN[c.priority ?? 1],
       c.align === 'right' && 'text-right',
     )
-  const opens = rowHref ?? onRow
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
+  const opens = rowHref ?? onRow ?? expand
   const cover =
     'outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset'
   const span = columns.length + (chevron ? 1 : 0)
@@ -82,6 +85,30 @@ export function DataTable<T>({
         <Link to={rowHref(row)} state={linkState} aria-label={rowLabel?.(row)} className={cover}>
           {content}
         </Link>
+      )
+    }
+    if (expand) {
+      const key = rowKey(row)
+      return (
+        <button
+          type="button"
+          aria-expanded={open.has(key)}
+          className={cn('flex max-w-full items-center gap-3 text-left', cover)}
+          onClick={() => {
+            const next = new Set(open)
+            if (!next.delete(key)) next.add(key)
+            setOpen(next)
+          }}
+        >
+          <ChevronRight
+            className={cn(
+              'size-4 shrink-0 text-muted-foreground transition-transform duration-200 motion-reduce:transition-none',
+              open.has(key) && 'rotate-90',
+            )}
+            aria-hidden
+          />
+          <span className="truncate">{content}</span>
+        </button>
       )
     }
     if (!onRow) return content
@@ -152,29 +179,39 @@ export function DataTable<T>({
             </tr>
           ) : (
             rows.map((row) => (
-              <tr
-                key={rowKey(row)}
-                className={cn(
-                  'relative',
-                  HEIGHT[height],
-                  opens && 'transition-colors hover:bg-nav-selected',
-                  dim?.(row) && 'text-muted-foreground',
+              <Fragment key={rowKey(row)}>
+                <tr
+                  className={cn(
+                    'relative',
+                    expand && open.has(rowKey(row)) && 'border-b-0 bg-nav-selected font-medium',
+                    HEIGHT[height],
+                    opens && 'transition-colors hover:bg-nav-selected',
+                    dim?.(row) && 'text-muted-foreground',
+                  )}
+                >
+                  {columns.map((c, i) => (
+                    <td
+                      key={c.key}
+                      className={cn('truncate', cellClass(c), c.control && 'relative z-1')}
+                    >
+                      {i === 0 ? first(row, c.cell(row)) : c.cell(row)}
+                    </td>
+                  ))}
+                  {chevron && (
+                    <td className="pr-[18px] text-right">
+                      <ChevronRight className="ml-auto size-4 text-muted-foreground" aria-hidden />
+                    </td>
+                  )}
+                </tr>
+                {expand && open.has(rowKey(row)) && (
+                  <tr>
+                    {/* One cell as wide as the table: a colSpan would count the hidden columns too. */}
+                    <td className="p-0">
+                      <div className="w-[100cqw] bg-nav-selected">{expand(row)}</div>
+                    </td>
+                  </tr>
                 )}
-              >
-                {columns.map((c, i) => (
-                  <td
-                    key={c.key}
-                    className={cn('truncate', cellClass(c), c.control && 'relative z-1')}
-                  >
-                    {i === 0 ? first(row, c.cell(row)) : c.cell(row)}
-                  </td>
-                ))}
-                {chevron && (
-                  <td className="pr-[18px] text-right">
-                    <ChevronRight className="ml-auto size-4 text-muted-foreground" aria-hidden />
-                  </td>
-                )}
-              </tr>
+              </Fragment>
             ))
           )}
         </tbody>

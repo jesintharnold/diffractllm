@@ -3,6 +3,7 @@ package kinds
 import (
 	"testing"
 
+	"github.com/bytedance/sonic"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -142,4 +143,46 @@ func TestToolInvocationsFromChatStatusFollowsTheFinishReason(t *testing.T) {
 	require.Len(t, got, 2)
 	assert.Equal(t, ToolStatusCompleted, got[0].Status)
 	assert.Equal(t, ToolStatusIncomplete, got[1].Status)
+}
+
+func TestCollectorKeepsTheAnswer(t *testing.T) {
+	c := ChatToolInvocationCollector{KeepAnswer: true}
+	for _, raw := range []string{
+		`{"id":"c1","object":"chat.completion.chunk","created":1,"model":"m","choices":[{"index":0,"delta":{"role":"assistant","content":"Let me "}}]}`,
+		`{"id":"c1","choices":[{"index":0,"delta":{"content":"look."}}]}`,
+		`{"id":"c1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"f","arguments":""}},{"index":1,"id":"call_2","type":"custom","custom":{"name":"g","input":"1"}}]}}]}`,
+		`{"id":"c1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"a\""}}]}}]}`,
+		`{"id":"c1","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"custom":{"input":"2"}},{"index":0,"function":{"arguments":":1}"}}]}}]}`,
+		`{"id":"c1","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+	} {
+		var chunk DiffractLLMChatCompletionStreamResponse
+		require.NoError(t, sonic.UnmarshalString(raw, &chunk))
+		c.AddText(&chunk.Choices[0].Delta)
+		c.Add(chunk.ID, 0, chunk.Choices[0].Delta.ToolCalls)
+	}
+	out, err := sonic.Marshal(c.Answer(FinishToolCalls))
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"index":0,"finish_reason":"tool_calls",
+		"message":{"role":"assistant","content":"Let me look.","tool_calls":[
+			{"id":"call_1","type":"function","function":{"name":"f","arguments":"{\"a\":1}"}},
+			{"id":"call_2","type":"custom","custom":{"name":"g","input":"12"}}]}}`, string(out))
+}
+
+func TestToolResultIDs(t *testing.T) {
+	const call = `{"role":"assistant","tool_calls":[{"id":"x"}]}`
+	for name, tc := range map[string]struct {
+		body string
+		want []string
+	}{
+		"no results":          {`{"messages":[{"role":"user","content":"hi"}]}`, nil},
+		"every step":          {`{"messages":[{"role":"user"},` + call + `,{"role":"tool","tool_call_id":"a"},{"role":"tool","tool_call_id":"b"},` + call + `,{"role":"tool","tool_call_id":"c"}]}`, []string{"a", "b", "c"}},
+		"an older turn":       {`{"messages":[{"role":"user"},` + call + `,{"role":"tool","tool_call_id":"a"},{"role":"assistant","content":"done"},{"role":"user"}]}`, nil},
+		"user after result":   {`{"messages":[{"role":"user"},` + call + `,{"role":"tool","tool_call_id":"a"},{"role":"user"}]}`, []string{"a"}},
+		"responses":           {`{"input":[{"role":"user"},{"type":"function_call","call_id":"a"},{"type":"function_call_output","call_id":"a","output":"1"},{"type":"custom_tool_call","call_id":"b"},{"type":"custom_tool_call_output","call_id":"b"}]}`, []string{"a", "b"}},
+		"responses, continue": {`{"previous_response_id":"r","input":[{"type":"function_call_output","call_id":"a"}]}`, []string{"a"}},
+		"text input":          {`{"input":"what is a \"call_id\"?"}`, nil},
+		"not JSON":            {`{"messages": call_id"`, nil},
+	} {
+		assert.Equal(t, tc.want, ToolResultIDs([]byte(tc.body)), name)
+	}
 }

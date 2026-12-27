@@ -54,7 +54,7 @@ type DiffractLLMContext struct {
 	RequestCompleted bool
 	ResponseStatus   int
 	ResponseBytes    int
-	ResponseBody     []byte // the JSON body sent to the client; nil for streams
+	ResponseBody     []byte // the JSON answer; a stream's is joined only when metrics keeps every answer
 	Error            *errs.DiffractLLMError
 
 	Usage           *kinds.Usage
@@ -228,10 +228,18 @@ func (rc *DiffractLLMContext) reset() {
 }
 
 // RecordToolInvocation upserts by ResponseID and ItemID: a stream sends each call twice (added, then done).
+// The provider runs its own tools between the two, so that is their time.
 func (rc *DiffractLLMContext) RecordToolInvocation(inv kinds.ToolInvocation) {
+	now := time.Since(rc.StartedAt).Microseconds()
+	if inv.Executor == kinds.ToolExecutorProvider {
+		inv.StartUS = now
+	}
 	if inv.ItemID != "" {
 		for i := range rc.ToolInvocations {
 			if rc.ToolInvocations[i].ItemID == inv.ItemID && rc.ToolInvocations[i].ResponseID == inv.ResponseID {
+				if start := rc.ToolInvocations[i].StartUS; start > 0 {
+					inv.StartUS, inv.DurationUS = start, max(now-start, 1)
+				}
 				rc.ToolInvocations[i] = inv
 				return
 			}

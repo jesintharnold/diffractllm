@@ -32,11 +32,23 @@ export function StatusPill({
   )
 }
 
-const REASON: Record<Tone, string> = {
+const TEXT_TONES: Record<Tone, string> = {
   good: 'text-status-2xx-text',
   warn: 'text-status-4xx-text',
   bad: 'text-status-5xx-text',
   neutral: 'text-muted-foreground',
+}
+
+export function StatusText({
+  tone,
+  children,
+  className,
+}: {
+  tone: Tone
+  children: ReactNode
+  className?: string
+}) {
+  return <span className={cn(TEXT_TONES[tone], className)}>{children}</span>
 }
 
 // "200", or "429 Rate limited": a code that is not a success also says what it means.
@@ -48,9 +60,9 @@ export function HttpStatus({ code }: { code: number }) {
         {code}
       </StatusPill>
       {tone !== 'good' && (
-        <span className={cn('hidden truncate text-xs @min-[1000px]:inline', REASON[tone])}>
+        <StatusText tone={tone} className="hidden truncate text-xs @min-[1000px]:inline">
           {statusReason(code)}
-        </span>
+        </StatusText>
       )}
     </span>
   )

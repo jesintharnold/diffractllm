@@ -7,14 +7,35 @@ import { Segmented } from '@/components/segmented'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { isNotFound, useRequestPayload, type RequestDetail } from '@/features/requests/api'
+import { isKept, pretty, size } from '@/features/requests/detail/content'
 
 const SIDES = [
   { value: 'client_request', label: 'Request' },
   { value: 'client_response', label: 'Response' },
 ] as const
 
-const size = (bytes: number) =>
-  bytes < 1024 ? `${String(bytes)} B` : `${(bytes / 1024).toFixed(1)} KB`
+export function PayloadError({
+  title,
+  payload,
+}: {
+  title: string
+  payload: ReturnType<typeof useRequestPayload>
+}) {
+  return isNotFound(payload.error) ? (
+    <p className="text-sm text-muted-foreground">
+      The bodies were deleted when their time to keep them ended.
+    </p>
+  ) : (
+    <InlineAlert
+      tone="bad"
+      title={title}
+      retrying={payload.isFetching}
+      onRetry={() => void payload.refetch()}
+    >
+      {payload.error?.message}
+    </InlineAlert>
+  )
+}
 
 function Bodies({ detail }: { detail: RequestDetail }) {
   const payload = useRequestPayload(detail.id, true)
@@ -22,30 +43,10 @@ function Bodies({ detail }: { detail: RequestDetail }) {
   const code = useRef<HTMLPreElement>(null)
 
   if (payload.isPending) return <Skeleton className="h-40 w-full" />
-  if (payload.isError) {
-    return isNotFound(payload.error) ? (
-      <p className="text-sm text-muted-foreground">
-        The bodies were deleted when their time to keep them ended.
-      </p>
-    ) : (
-      <InlineAlert
-        tone="bad"
-        title="The payload did not load"
-        retrying={payload.isFetching}
-        onRetry={() => void payload.refetch()}
-      >
-        {payload.error.message}
-      </InlineAlert>
-    )
-  }
+  if (payload.isError) return <PayloadError title="The payload did not load" payload={payload} />
   // A body is JSON when the gateway could parse it, and the raw text when it could not.
   const body = payload.data[side]
-  const text =
-    body === undefined || body === null
-      ? undefined
-      : typeof body === 'string'
-        ? body
-        : JSON.stringify(body, null, 2)
+  const text = body === undefined || body === null ? undefined : pretty(body)
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
@@ -54,8 +55,8 @@ function Bodies({ detail }: { detail: RequestDetail }) {
           <>
             <CopyButton label="Copy body" of={() => code.current} />
             <span className="ml-auto text-xs text-muted-foreground">
-              {size(new TextEncoder().encode(text).length)}
-              {detail.payload_state === 'truncated' && ', cut at the largest size to keep'}
+              {size(text)}
+              {detail.payload_state === 'truncated' && ', long texts are shortened'}
             </span>
           </>
         )}
@@ -75,10 +76,10 @@ function Bodies({ detail }: { detail: RequestDetail }) {
   )
 }
 
-// The bodies load only when the admin asks for them: they can be large and hold customer data.
+// The whole bodies, as they were sent.
 export function PayloadCard({ detail }: { detail: RequestDetail }) {
   const [open, setOpen] = useState(false)
-  const kept = detail.payload_state !== 'none'
+  const kept = isKept(detail)
   return (
     <Card className="flex flex-col gap-3.5 p-[18px]">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
