@@ -105,11 +105,12 @@ func (se *SelectionEngine) resolveExplicit(rctx *reqctx.DiffractLLMContext, key 
 func (se *SelectionEngine) resolveWeighted(rctx *reqctx.DiffractLLMContext, key kinds.CatalogKey, vk *vkeypkg.VirtualKey) (*credential.Credential, *errs.DiffractLLMError) {
 	viable := make(map[kinds.Provider][]*credential.Credential, len(vk.ProviderConfigs))
 	for _, cfg := range vk.ProviderConfigs {
-		creds := se.providerplane.Candidates(kinds.CatalogKey{
-			Provider:  cfg.Provider,
-			ModelName: key.ModelName,
-			ModelType: key.ModelType,
-		})
+		probe := key
+		probe.Provider = cfg.Provider
+		if rctx.RequestKind.RequiresModel() && !cfg.IsModelAllowed(probe) {
+			continue
+		}
+		creds := se.providerplane.Candidates(probe)
 		if len(creds) > 0 {
 			viable[cfg.Provider] = creds
 		}

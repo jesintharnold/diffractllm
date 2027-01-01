@@ -93,36 +93,57 @@ func (affinityOn) GetSettingOverrides(string) ([]byte, error) {
 func (affinityOn) SaveSettingOverrides(string, []byte) error { return nil }
 func (affinityOn) DeleteSettingOverrides(string) error       { return nil }
 
+func resolveSession(t *testing.T, se *SelectionEngine, vk *vkeypkg.VirtualKey, session string) *reqctx.DiffractLLMContext {
+	t.Helper()
+	rc := rctxFor(chatKey("", gpt4o), vk)
+	rc.Request, rc.Writer = httptest.NewRequest(http.MethodPost, "/", nil), httptest.NewRecorder()
+	rc.Request.Header.Set(affinity.HeaderSession, session)
+	rc.RequestKind, rc.RequestedModel = kinds.ChatRequest, gpt4o
+	_, derr := se.Resolve(rc)
+	require.Nil(t, derr)
+	rc.UpstreamStatus = http.StatusOK
+	se.affinity.Execute(rc)
+	return rc
+}
+
 func TestResolveKeepsASessionAcrossProviders(t *testing.T) {
 	aff, err := affinity.New(affinity.NewMemory(), settings.NewRegistry(affinityOn{}))
 	require.NoError(t, err)
 	se := NewSelectionEngine(source(cred("a", kinds.ProviderOpenAI), cred("b", kinds.ProviderOpenAI), cred("az", kinds.ProviderAzure)), aff)
 	vk := vkey(vkeypkg.LBRoundRobin, pconfig(kinds.ProviderOpenAI, 0.5), pconfig(kinds.ProviderAzure, 0.5))
 
-	resolve := func(session string) *reqctx.DiffractLLMContext {
-		rc := rctxFor(chatKey("", gpt4o), vk)
-		rc.Request, rc.Writer = httptest.NewRequest(http.MethodPost, "/", nil), httptest.NewRecorder()
-		rc.Request.Header.Set(affinity.HeaderSession, session)
-		rc.RequestKind, rc.RequestedModel = kinds.ChatRequest, gpt4o
-		_, derr := se.Resolve(rc)
-		require.Nil(t, derr)
-		rc.UpstreamStatus = http.StatusOK
-		aff.Execute(rc)
-		return rc
-	}
-
 	seen := map[kinds.Provider]bool{}
 	for _, session := range []string{"s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10", "s11", "s12"} {
-		first := resolve(session)
+		first := resolveSession(t, se, vk, session)
 		assert.Equal(t, first.SelectedCredential.Provider, first.Modelkey.Provider)
 		seen[first.Modelkey.Provider] = true
 		for range 5 {
-			next := resolve(session)
+			next := resolveSession(t, se, vk, session)
 			assert.Equal(t, reqctx.AffinityHit, next.Affinity.Outcome)
 			assert.Equal(t, first.SelectedCredential.ID, next.SelectedCredential.ID)
 		}
 	}
 	assert.Len(t, seen, 2, "sessions spread over both providers")
+}
+
+func TestResolveSkipsAProviderThatBlocksTheModel(t *testing.T) {
+	aff, err := affinity.New(affinity.NewMemory(), settings.NewRegistry(affinityOn{}))
+	require.NoError(t, err)
+	creds := source(cred("oa", kinds.ProviderOpenAI), cred("az", kinds.ProviderAzure))
+	se := NewSelectionEngine(creds, aff)
+
+	blocked := pconfig(kinds.ProviderAzure, 1)
+	blocked.BlockedModels = []string{gpt4o}
+	before := vkey(vkeypkg.LBRoundRobin, pconfig(kinds.ProviderOpenAI, 0), pconfig(kinds.ProviderAzure, 1))
+	after := vkey(vkeypkg.LBRoundRobin, pconfig(kinds.ProviderOpenAI, 0), blocked)
+
+	require.Equal(t, "az", resolveSession(t, se, before, "s1").SelectedCredential.ID)
+	assert.Equal(t, "oa", resolveSession(t, se, after, "s1").SelectedCredential.ID, "old session")
+	assert.Equal(t, "oa", resolveSession(t, se, after, "s2").SelectedCredential.ID, "new session")
+
+	_, derr := engine(t, creds).Resolve(pinned(chatKey("", gpt4o), after, "az", kinds.ChatRequest))
+	require.NotNil(t, derr)
+	assert.Equal(t, http.StatusBadRequest, derr.StatusCode, "pinned credential")
 }
 
 // ---------- Resolve: rejections ----------

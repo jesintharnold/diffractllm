@@ -5,7 +5,7 @@ priority: "high"
 assignee: null
 dueDate: null
 created: "2026-12-12T18:28:01.000Z"
-modified: "2027-01-01T18:30:47.000Z"
+modified: "2027-01-02T09:00:00.000Z"
 completedAt: null
 labels: ["P1", "billing", "stage-1"]
 order: "a1"
@@ -21,12 +21,12 @@ order: "a1"
 RAG applications use rerank to put the best documents first.
 
 ## State
-The code for `POST /openai/v1/rerank` is written and tested with mock servers. It is **not committed**.
+The code for `POST /openai/v1/rerank` is written, tested with mock servers and committed.
 The call now sits in the `openai` provider. It must move to the custom provider. OpenAI and Azure then answer "not supported".
 
 ## Done when
 - [ ] The call is in `internal/providers/custom/rerank.go`.
 - [ ] The gateway reads the usage that vLLM sends.
-- [ ] The price for each search and for each 1M tokens is correct.
+- [ ] The price for each search and for each 1M tokens is correct, also with a price override.
 - [ ] One live call to Azure rerank works through a custom provider of type Azure.
-- [ ] The code is committed together with the custom provider.
+- [ ] OpenAI and Azure answer "not supported" for rerank.
