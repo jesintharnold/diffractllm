@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -28,6 +29,13 @@ func TestRecordToolInvocationUpserts(t *testing.T) {
 	assert.Equal(t, "ws_1", ws.CallID, "a provider tool has only an item id")
 	_, ok = kinds.ToolInvocationFromItem("resp_1", &kinds.ResponsesItem{Type: "message", ID: "msg_1"})
 	assert.False(t, ok)
+
+	rc.StartedAt = time.Now().Add(time.Hour) // the clock has not moved since the request began
+	ws.Executor = kinds.ToolExecutorProvider
+	rc.RecordToolInvocation(ws)
+	rc.RecordToolInvocation(ws)
+	assert.EqualValues(t, 1, rc.ToolInvocations[1].DurationUS, "a provider tool is timed even when it starts at 0")
+	assert.Zero(t, rc.ToolInvocations[0].DurationUS, "the client runs a function call, so it has no time here")
 }
 
 func TestWriteSSEFrames(t *testing.T) {

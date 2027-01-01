@@ -58,11 +58,15 @@ const responsesFeed = `{
   "azure/FW-Kimi-chat-only": {"mode": "chat", "provider": "azure", "supported_endpoints": ["/v1/chat/completions"], "input_cost_per_token": 0.0000025, "output_cost_per_token": 0.00001},
   "azure/gpt-4o": {"mode": "chat", "provider": "azure", "input_cost_per_token": 0.0000025, "output_cost_per_token": 0.00001},
   "openai/o3-pro": {"mode": "responses", "provider": "openai", "input_cost_per_token": 0.00002, "output_cost_per_token": 0.00008},
+  "text-embedding-3-small": {"mode": "embedding", "provider": "openai", "input_cost_per_token": 0.00000002},
+  "azure/text-embedding-3-small": {"mode": "embedding", "provider": "azure", "input_cost_per_token": 0.00000002},
+  "omni-moderation-latest": {"mode": "moderation", "provider": "openai", "input_cost_per_token": 0},
+  "azure/omni-moderation-latest": {"mode": "moderation", "provider": "azure", "input_cost_per_token": 0},
   "openai/container": {"mode": "chat", "provider": "openai", "code_interpreter_cost_per_session": 0.03},
   "gpt-image-2": {"mode": "image_generation", "provider": "openai", "input_cost_per_token": 0.000005, "output_cost_per_token": 0.00004}
 }`
 
-var responsesRows = []string{"gpt-4.1", "o3-pro", "container", "gpt-image-2"}
+var responsesRows = []string{"gpt-4.1", "o3-pro", "text-embedding-3-small", "omni-moderation-latest", "container", "gpt-image-2"}
 
 const upstreamResponse = `{"id":"resp_1","object":"response","model":"gpt-4o","status":"completed","output":[` +
 	`{"type":"web_search_call","id":"ws_1","status":"completed","action":{"type":"search","query":"paris"}},` +
@@ -98,6 +102,7 @@ type fakeOpenAI struct {
 	method, path, query, auth string
 	body                      []byte
 	stream                    string
+	embeddings                string // overrides upstreamEmbeddings
 	failAuth                  string // calls with this Authorization answer failStatus
 	failStatus                int
 }
@@ -106,6 +111,7 @@ func (f *fakeOpenAI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	f.mu.Lock()
 	f.method, f.path, f.query, f.auth, f.body = r.Method, r.URL.Path, r.URL.RawQuery, cmp.Or(r.Header.Get("Authorization"), r.Header.Get("api-key")), body
+	embeddings := cmp.Or(f.embeddings, upstreamEmbeddings)
 	stream, failed := f.stream, f.failAuth != "" && f.auth == f.failAuth
 	status := f.failStatus
 	f.mu.Unlock()
@@ -136,6 +142,10 @@ func (f *fakeOpenAI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/v1/chat/completions" && bytes.Contains(body, []byte(`"stream":true`)):
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, stream)
+	case strings.HasSuffix(r.URL.Path, "/embeddings"):
+		_, _ = io.WriteString(w, embeddings)
+	case r.URL.Path == "/v1/moderations":
+		_, _ = io.WriteString(w, upstreamModeration)
 	case r.URL.Path == "/v1/chat/completions":
 		_, _ = io.WriteString(w, upstreamChat)
 	default:

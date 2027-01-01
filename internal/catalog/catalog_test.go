@@ -8,11 +8,14 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
+	"diffractllm/internal/config"
 	"diffractllm/internal/core/kinds"
 )
 
@@ -126,6 +129,56 @@ const feedOneChat = `{
     "supports_vision": true, "supports_function_calling": true
   }
 }`
+
+// openAIOnlyStore keeps only openai models, as the database does for providers it does not know.
+type openAIOnlyStore struct {
+	Store
+	models []ModelMetadata
+}
+
+func (s *openAIOnlyStore) BulkSyncModelMetadata(models []ModelMetadata) error {
+	s.models = nil
+	for _, m := range models {
+		if m.Provider == kinds.ProviderOpenAI {
+			s.models = append(s.models, m)
+		}
+	}
+	return nil
+}
+func (s *openAIOnlyStore) BulkSyncModelPricing([]PricingVariant) error  { return nil }
+func (s *openAIOnlyStore) ListModelMetadata() ([]ModelMetadata, error)  { return s.models, nil }
+func (s *openAIOnlyStore) ListModelPricing() ([]PricingVariant, error)  { return nil, nil }
+func (s *openAIOnlyStore) ListCustomPricing() ([]*CustomPricing, error) { return nil, nil }
+func (s *openAIOnlyStore) LatestModelSync() (time.Time, error)          { return time.Time{}, nil }
+
+func TestSyncReportsAFeedOnceUntilItChanges(t *testing.T) {
+	const row = `"bedrock_mantle/grok": {"mode": "chat", "provider": "bedrock_mantle", "max_tokens": 524288000000}, "no-provider": {"mode": "chat"}`
+	feed := "{" + row + `, "gpt-4o": {"mode": "chat", "provider": "openai"}}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(feed)) }))
+	defer server.Close()
+	core, logs := observer.New(zap.InfoLevel)
+	c := NewModelCatalog(&openAIOnlyStore{}, config.ModelCatalogConfig{SourceURL: server.URL})
+	c.logger = zap.New(core)
+	c.settings.Store(&Settings{TimeoutSeconds: 5})
+	sync := func() []observer.LoggedEntry {
+		_, err := c.syncCatalog(context.Background())
+		require.NoError(t, err)
+		return logs.TakeAll()
+	}
+
+	first := sync()
+	require.Len(t, first, 3)
+	assert.Equal(t, "no-provider", first[0].ContextMap()["model"])
+	assert.Contains(t, first[0].ContextMap(), "error", "a skipped row says why")
+	assert.Equal(t, "bedrock_mantle/grok", first[1].ContextMap()["model"])
+	assert.EqualValues(t, 2, first[2].ContextMap()["models"])
+	assert.EqualValues(t, 1, first[2].ContextMap()["stored"], "only the known provider")
+
+	assert.Empty(t, sync(), "the same feed is not reported again")
+
+	feed = "{" + row + "}"
+	assert.Len(t, sync(), 3, "a changed feed is reported")
+}
 
 // ---------- models ----------
 

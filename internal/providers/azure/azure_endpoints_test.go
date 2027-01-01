@@ -109,6 +109,8 @@ func (f *fakeAzure) serve(w http.ResponseWriter, r *http.Request) {
 		answer("text/event-stream", azChatStream)
 	case strings.HasSuffix(p, "/chat/completions"):
 		answer("application/json", azChat)
+	case strings.HasSuffix(p, "/embeddings"):
+		answer("application/json", `{"object":"list","data":[],"usage":{"prompt_tokens":3,"total_tokens":3}}`)
 	case p == "/openai/v1/responses" && stream:
 		answer("text/event-stream", azResponseStream)
 	case p == "/openai/v1/responses":
@@ -230,6 +232,19 @@ func TestAzureChatCompletionDeploymentRouteStyle(t *testing.T) {
 	call := az.last()
 	assert.Equal(t, "/openai/deployments/legacy-dep/chat/completions", call.path)
 	assert.Equal(t, "api-version=2024-10-21", call.query)
+}
+
+func TestAzureEmbeddingsDeploymentRouteStyle(t *testing.T) {
+	az, p := newFakeAzure(t), newProvider(t)
+	cred := azureCred(az.srv.URL)
+	cred.Aliases["legacy"] = credential.Alias{ModelID: "legacy-dep", RouteStyle: credential.AzureRouteDeployment, APIVersion: "2024-10-21"}
+
+	res, derr := p.Embeddings(rctxFor(kinds.EmbeddingRequest, "legacy"), &kinds.DiffractLLMEmbeddingRequest{Raw: []byte(`{"model":"azure/legacy","input":"hi"}`)}, cred)
+	require.Nil(t, derr)
+	call := az.last()
+	assert.Equal(t, "/openai/deployments/legacy-dep/embeddings", call.path)
+	assert.Equal(t, "api-version=2024-10-21", call.query)
+	assert.EqualValues(t, 3, res.Usage.InputTokens)
 }
 
 func TestAzureChatCompletionStream(t *testing.T) {

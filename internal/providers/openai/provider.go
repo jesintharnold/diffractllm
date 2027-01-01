@@ -18,12 +18,16 @@ import (
 var (
 	_ providers.ResponsesProvider          = (*OpenAIProvider)(nil)
 	_ providers.ResponsesLifecycleProvider = (*OpenAIProvider)(nil)
+	_ providers.EmbeddingsProvider         = (*OpenAIProvider)(nil)
+	_ providers.ModerationsProvider        = (*OpenAIProvider)(nil)
 )
 
 const responseIDParam = "{response_id}"
 
 var openAIPaths = map[kinds.RequestKind]string{
 	kinds.ChatRequest:                 "/v1/chat/completions",
+	kinds.EmbeddingRequest:            "/v1/embeddings",
+	kinds.ModerationRequest:           "/v1/moderations",
 	kinds.ResponsesRequest:            "/v1/responses",
 	kinds.ResponsesRetrieveRequest:    "/v1/responses/" + responseIDParam,
 	kinds.ResponsesDeleteRequest:      "/v1/responses/" + responseIDParam,
@@ -154,7 +158,23 @@ func (op *OpenAIProvider) responsesObject(rctx *reqctx.DiffractLLMContext, cred 
 	return HandleResponsesPassthrough(rctx, op.Transport, cfg)
 }
 
-// responsesCall builds one Responses call: the path of rctx.RequestKind, its path parameters, the client's query,
+func (op *OpenAIProvider) Embeddings(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMEmbeddingRequest, cred *credential.Credential) (*kinds.DiffractLLMEmbeddingResponse, *errs.DiffractLLMError) {
+	cfg, derr := op.responsesCall(rctx, cred, http.MethodPost, nil, "", req.Raw, "", false)
+	if derr != nil {
+		return nil, derr
+	}
+	return HandleEmbeddings(rctx, op.Transport, cfg)
+}
+
+func (op *OpenAIProvider) Moderations(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMModerationRequest, cred *credential.Credential) (*kinds.DiffractLLMModerationResponse, *errs.DiffractLLMError) {
+	cfg, derr := op.responsesCall(rctx, cred, http.MethodPost, nil, "", req.Raw, "", false)
+	if derr != nil {
+		return nil, derr
+	}
+	return HandleModerations(rctx, op.Transport, cfg)
+}
+
+// responsesCall builds one Responses, embeddings or moderations call: the path of rctx.RequestKind, its path parameters, the client's query,
 // and the client body with only model replaced (nil for calls with no body).
 func (op *OpenAIProvider) responsesCall(rctx *reqctx.DiffractLLMContext, cred *credential.Credential, method string, params map[string]string, rawQuery string, raw []byte, previousResponseID string, stream bool) (*ResponsesCallConfig, *errs.DiffractLLMError) {
 	if cred == nil {

@@ -92,6 +92,32 @@ var OpenAIDescriptors = []providers.RouteDescriptor{
 		},
 		AddToRoute: true,
 	},
+	{
+		SDK:         kinds.ProviderOpenAI,
+		Method:      http.MethodPost,
+		Path:        "/v1/embeddings",
+		RequestKind: kinds.EmbeddingRequest,
+		NewRequest:  func() any { return &kinds.DiffractLLMEmbeddingRequest{} },
+		ToDiffract: func(req any, rctx *reqctx.DiffractLLMContext) any {
+			return ToDMEmbeddingRequest(req.(*kinds.DiffractLLMEmbeddingRequest), rctx)
+		},
+		FromDiffract:      func(res any) any { return res.(*kinds.DiffractLLMEmbeddingResponse).Raw },
+		FromDiffractError: openAIError,
+		AddToRoute:        true,
+	},
+	{
+		SDK:         kinds.ProviderOpenAI,
+		Method:      http.MethodPost,
+		Path:        "/v1/moderations",
+		RequestKind: kinds.ModerationRequest,
+		NewRequest:  func() any { return &kinds.DiffractLLMModerationRequest{} },
+		ToDiffract: func(req any, rctx *reqctx.DiffractLLMContext) any {
+			return ToDMModerationRequest(req.(*kinds.DiffractLLMModerationRequest), rctx)
+		},
+		FromDiffract:      func(res any) any { return res.(*kinds.DiffractLLMModerationResponse).Raw },
+		FromDiffractError: openAIError,
+		AddToRoute:        true,
+	},
 	objectRoute(http.MethodGet, "/v1/responses/:response_id", kinds.ResponsesRetrieveRequest),
 	objectRoute(http.MethodDelete, "/v1/responses/:response_id", kinds.ResponsesDeleteRequest),
 	objectRoute(http.MethodGet, "/v1/responses/:response_id/input_items", kinds.ResponsesInputItemsRequest),

@@ -1,0 +1,33 @@
+meta {
+  name: Create embedding
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{URL}}/openai/v1/embeddings
+  body: json
+  auth: inherit
+}
+
+headers {
+  Authorization: {{DIFFRACTLLM-TOKEN}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "model": "azure/text-embedding-3-small",
+    "input": ["The quick brown fox", "jumps over the lazy dog"]
+  }
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
+
+docs {
+  The gateway changes only `model` and returns the provider's answer as it is, so `dimensions`,
+  `encoding_format` and new fields work. OpenAI and Azure serve it. The cost is input tokens only.
+}

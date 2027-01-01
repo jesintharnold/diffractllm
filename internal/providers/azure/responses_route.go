@@ -18,6 +18,7 @@ import (
 var (
 	_ providers.ResponsesProvider          = (*AzureProvider)(nil)
 	_ providers.ResponsesLifecycleProvider = (*AzureProvider)(nil)
+	_ providers.EmbeddingsProvider         = (*AzureProvider)(nil)
 )
 
 func (ap *AzureProvider) Responses(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMResponsesRequest, cred *credential.Credential) (*kinds.DiffractLLMResponsesResponse, *errs.DiffractLLMError) {
@@ -70,10 +71,18 @@ func (ap *AzureProvider) responsesObject(rctx *reqctx.DiffractLLMContext, cred *
 	return openai.HandleResponsesPassthrough(rctx, ap.Transport, cfg)
 }
 
-// responsesCall builds one Azure Responses call: {endpoint}/openai plus the OpenAI path of rctx.RequestKind, the
+func (ap *AzureProvider) Embeddings(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMEmbeddingRequest, cred *credential.Credential) (*kinds.DiffractLLMEmbeddingResponse, *errs.DiffractLLMError) {
+	cfg, derr := ap.responsesCall(rctx, cred, http.MethodPost, nil, "", req.Raw, "", false)
+	if derr != nil {
+		return nil, derr
+	}
+	return openai.HandleEmbeddings(rctx, ap.Transport, cfg)
+}
+
+// responsesCall builds one Azure Responses or embeddings call: {endpoint}/openai plus the OpenAI path of rctx.RequestKind, the
 // path parameters and the client's query, and the client body with model set to the alias's deployment (nil for
-// calls with no body). Always the v1 path: Azure has no deployment-style route for Responses, so an alias's
-// route_style and api_version apply to chat only.
+// calls with no body). Azure has no deployment-style route for Responses, so an alias's route_style and
+// api_version apply to chat and embeddings only.
 func (ap *AzureProvider) responsesCall(rctx *reqctx.DiffractLLMContext, cred *credential.Credential, method string, params map[string]string, rawQuery string, raw []byte, previousResponseID string, stream bool) (*openai.ResponsesCallConfig, *errs.DiffractLLMError) {
 	if cred == nil || cred.Settings.Azure == nil {
 		return nil, errs.NewInternalError("azure-provider", "azure credential settings are required", nil)
@@ -97,9 +106,13 @@ func (ap *AzureProvider) responsesCall(rctx *reqctx.DiffractLLMContext, cred *cr
 			return nil, derr
 		}
 		cfg.Body, rctx.UpstreamModel = body, alias.ModelID
+		if rctx.RequestKind == kinds.EmbeddingRequest && alias.RouteStyle == credential.AzureRouteDeployment {
+			path, _ := openai.PathFor(rctx.RequestKind)
+			cfg.URL = deploymentURL(cred, alias, path)
+		}
 	}
 	if err := ap.AuthInjection(rctx, cred, cfg.Headers); err != nil {
-		return nil, errs.NewUpstreamAuth("azure", transport.SanitizeBackendURL(target), err.Error())
+		return nil, errs.NewUpstreamAuth("azure", transport.SanitizeBackendURL(cfg.URL), err.Error())
 	}
 	return cfg, nil
 }

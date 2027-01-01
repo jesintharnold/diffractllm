@@ -13,10 +13,14 @@ import (
 	"diffractllm/internal/transport"
 )
 
+// https://{your-resource-name}.openai.azure.com/openai/deployments/{your-deployment-name}/chat/completions?api-version={api-version}
+func deploymentURL(cred *credential.Credential, alias *credential.Alias, path string) string {
+	return fmt.Sprintf("%s/openai/deployments/%s%s?api-version=%s", strings.TrimRight(cred.Endpoint, "/"),
+		neturl.PathEscape(alias.ModelID), strings.TrimPrefix(path, "/v1"), neturl.QueryEscape(alias.APIVersion))
+}
+
 func (ap *AzureProvider) openaichatConfig(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMChatCompletionRequest, cred *credential.Credential, alias *credential.Alias, stream bool) (*openai.ChatCompletionConfig, *errs.DiffractLLMError) {
 	var requestURL string
-
-	//https://{your-resource-name}.openai.azure.com/openai/deployments/{your-deployment-name}/chat/completions?api-version={api-version}
 
 	headers := openai.ProviderHeaders(stream)
 	path, ok := openai.PathFor(kinds.ChatRequest)
@@ -24,11 +28,10 @@ func (ap *AzureProvider) openaichatConfig(rctx *reqctx.DiffractLLMContext, req *
 		return nil, errs.NewInternalError("azure-provider", fmt.Sprintf("unsupported request kind %s", kinds.ChatRequest), nil)
 	}
 
-	endpoint := strings.TrimRight(cred.Endpoint, "/")
 	if alias.RouteStyle == credential.AzureRouteDeployment {
-		requestURL = fmt.Sprintf("%s/openai/deployments/%s%s?api-version=%s", endpoint, neturl.PathEscape(alias.ModelID), strings.TrimPrefix(path, "/v1"), neturl.QueryEscape(alias.APIVersion))
+		requestURL = deploymentURL(cred, alias, path)
 	} else {
-		requestURL = fmt.Sprintf("%s/openai%s", endpoint, path)
+		requestURL = fmt.Sprintf("%s/openai%s", strings.TrimRight(cred.Endpoint, "/"), path)
 	}
 
 	if err := ap.AuthInjection(rctx, cred, headers); err != nil {

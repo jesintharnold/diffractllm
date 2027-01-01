@@ -15,10 +15,7 @@ import (
 	"sort"
 	"strings"
 
-	"go.uber.org/zap"
-
 	"diffractllm/internal/core/kinds"
-	"diffractllm/internal/logging"
 )
 
 const pricingURL = "https://getbifrost.ai/datasheet"
@@ -393,6 +390,14 @@ type CatalogSource struct {
 	TotalSourceCount int
 	DroppedLimits    int // token limits dropped as implausible (the entry is kept)
 	Digest           string
+	warnings         []feedWarning
+}
+
+// feedWarning is kept until the sync knows the feed changed, so the same feed is not reported each interval.
+type feedWarning struct {
+	message string
+	rawKey  string
+	reason  error
 }
 
 func (c *CatalogSource) skip(key string, reason error) {
@@ -400,7 +405,7 @@ func (c *CatalogSource) skip(key string, reason error) {
 	if len(c.InvalidExamples) < maxInvalidExamples {
 		c.InvalidExamples = append(c.InvalidExamples, key)
 	}
-	logging.For("catalog").Warn("catalog feed entry skipped", zap.String("model", key), zap.Error(reason))
+	c.warnings = append(c.warnings, feedWarning{message: "catalog feed entry skipped", rawKey: key, reason: reason})
 }
 
 func (c *CatalogSource) Fetch(ctx context.Context, client *http.Client) (*[]ModelMetadata, *[]PricingVariant, error) {
@@ -544,7 +549,7 @@ func (c *CatalogSource) metadataFor(row *SourceSchema) ModelMetadata {
 	details := row.details()
 	c.DroppedLimits += row.droppedLimits - before
 	if row.droppedLimits > before {
-		logging.For("catalog").Warn("catalog feed limit dropped as implausible", zap.String("model", row.diffractRawKey))
+		c.warnings = append(c.warnings, feedWarning{message: "catalog feed limit dropped as implausible", rawKey: row.diffractRawKey})
 	}
 	return ModelMetadata{
 		Provider:   row.diffractProvider,

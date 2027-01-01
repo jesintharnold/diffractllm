@@ -1,0 +1,33 @@
+meta {
+  name: Create moderation
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{URL}}/openai/v1/moderations
+  body: json
+  auth: inherit
+}
+
+headers {
+  Authorization: {{DIFFRACTLLM-TOKEN}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "input": ["I want to hurt them.", "What a lovely day."]
+  }
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
+
+docs {
+  OpenAI only, and free. With no `model` the gateway uses `omni-moderation-latest`.
+  
+  The gateway does not block flagged text: read `results[].flagged` and decide in your app.
+}

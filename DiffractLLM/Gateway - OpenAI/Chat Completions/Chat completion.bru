@@ -19,8 +19,26 @@ body:json {
   {
     "model": "azure/gpt-6-luna",
     "messages": [
-      { "role": "user", "content": "hi, give me a poem about comparision in human life" }
-    ]
+      { "role": "user", "content": "check the recent things related to AI as per date - dec 27 2026 , and give me 2 line poem" }
+    ],
+    "tools": [
+      {
+        "type": "function",
+        "function": {
+          "name": "web_search",
+          "description": "Search the web for current information.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "query": { "type": "string", "description": "What to search for" }
+            },
+            "required": ["query"]
+          }
+        }
+      }
+    ],
+    "tool_choice": "auto",
+    "reasoning_effort": "none"
   }
 }
 
@@ -39,4 +57,10 @@ docs {
   Requires, in order: a virtual key, a budget with headroom, the model allowed on
   the key, and a live credential on the chosen provider. Each failure has its own
   status — 401 no key, 403 model not permitted, 429 budget exhausted.
+  
+  `web_search` here is a function tool: the model only asks for the search, and your app runs it.
+  The reply then has `finish_reason: tool_calls` and no text. For a search that the provider runs,
+  use "Responses / Create - with web search".
+  
+  `gpt-6-luna` accepts function tools on this route only with `reasoning_effort: none`.
 }

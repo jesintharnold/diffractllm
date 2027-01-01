@@ -31,6 +31,14 @@ type ResponsesLifecycleProvider interface {
 	ResponsesInputItems(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMObjectRequest, cred *credential.Credential) (*kinds.DiffractLLMResponsesPassthrough, *errs.DiffractLLMError)
 }
 
+type EmbeddingsProvider interface {
+	Embeddings(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMEmbeddingRequest, cred *credential.Credential) (*kinds.DiffractLLMEmbeddingResponse, *errs.DiffractLLMError)
+}
+
+type ModerationsProvider interface {
+	Moderations(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMModerationRequest, cred *credential.Credential) (*kinds.DiffractLLMModerationResponse, *errs.DiffractLLMError)
+}
+
 func NewUnsupportedEndpoint(kind kinds.RequestKind, provider kinds.Provider) *errs.DiffractLLMError {
 	return errs.NewInvalidParameter("model", fmt.Sprintf("%s is not supported for provider %s", kind, provider))
 }

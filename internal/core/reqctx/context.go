@@ -230,7 +230,7 @@ func (rc *DiffractLLMContext) reset() {
 // RecordToolInvocation upserts by ResponseID and ItemID: a stream sends each call twice (added, then done).
 // The provider runs its own tools between the two, so that is their time.
 func (rc *DiffractLLMContext) RecordToolInvocation(inv kinds.ToolInvocation) {
-	now := time.Since(rc.StartedAt).Microseconds()
+	now := max(time.Since(rc.StartedAt).Microseconds(), 1) // a StartUS of 0 means no start
 	if inv.Executor == kinds.ToolExecutorProvider {
 		inv.StartUS = now
 	}

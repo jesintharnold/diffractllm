@@ -264,6 +264,10 @@ func (ds *DiffractLLMServer) GenericRequestHandler(w http.ResponseWriter, r *htt
 	case kinds.ResponsesRequest, kinds.ResponsesRetrieveRequest, kinds.ResponsesDeleteRequest,
 		kinds.ResponsesInputItemsRequest, kinds.ResponsesInputTokensRequest, kinds.ResponsesCompactRequest:
 		ds.responses(rctx, desc, provInstance, cred, pricing, dfRequest)
+	case kinds.EmbeddingRequest:
+		ds.embeddings(rctx, desc, provInstance, cred, pricing, dfRequest.(*kinds.DiffractLLMEmbeddingRequest))
+	case kinds.ModerationRequest:
+		ds.moderations(rctx, desc, provInstance, cred, dfRequest.(*kinds.DiffractLLMModerationRequest))
 	default:
 		writeErr(rctx, desc, errs.NewInternalError("server handler", "unknown request kind", nil))
 		return

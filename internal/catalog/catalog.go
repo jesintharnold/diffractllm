@@ -201,7 +201,10 @@ func (c *ModelCatalog) syncCatalog(ctx context.Context) (detail worker.Detail, e
 
 	// Set only after the write and the loads succeed, so a failed sync is retried in full.
 	c.syncedDigest = src.Digest
-	c.logger.Info("catalog updated", zap.Int("models", len(*models)), zap.Int("prices", len(*variants)),
+	for _, w := range src.warnings {
+		c.logger.Warn(w.message, zap.String("model", w.rawKey), zap.Error(w.reason))
+	}
+	c.logger.Info("catalog updated", zap.Int("models", len(*models)), zap.Int("stored", len(c.models.Load().entries)), zap.Int("prices", len(*variants)),
 		zap.Int("unknown", src.TotalUnknown), zap.Int("invalid", src.TotalInvalid), zap.Strings("invalid_examples", src.InvalidExamples),
 		zap.Int("aliases", src.TotalAliases), zap.Int("folded", src.TotalFolded), zap.Int("limits_dropped", src.DroppedLimits))
 	return detail, nil
