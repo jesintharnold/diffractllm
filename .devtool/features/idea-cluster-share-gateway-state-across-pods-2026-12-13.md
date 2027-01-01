@@ -5,13 +5,18 @@ priority: "medium"
 assignee: null
 dueDate: null
 created: "2026-12-13T07:00:00.000Z"
-modified: "2026-12-23T10:00:00.000Z"
+modified: "2027-01-01T18:30:47.000Z"
 completedAt: null
-labels: ["idea", "cluster", "scale"]
+labels: ["cluster", "scale", "stage-4"]
 order: "aJ"
 ---
 
 # Cluster mode: share gateway state across pods
+
+**Plan (2027-01-01):** stage 4 (Scale), step 14 of 17
+
+**Needs:** Postgres support (step 9).
+**Question to answer first:** agentgateway has no traffic between pods. Its pods share one Postgres, which tells them about changes. That is much simpler than gossip and gRPC, and can be sufficient for a few pods. Our plan rejected it because it aims at 100 pods in many regions.
 
 **Status:** requirements and direction agreed (2026-12-22). Detailed design not yet approved.
 **Plan:** `reference/documentation/cluster-mode-plan.md` (version 1).

@@ -1,17 +1,21 @@
 ---
 id: "12-moderations-post-v1-moderations-2026-12-12"
-status: "todo"
+status: "review"
 priority: "high"
 assignee: null
 dueDate: null
 created: "2026-12-12T18:28:01.000Z"
-modified: "2026-12-12T18:28:01.000Z"
+modified: "2027-01-01T18:30:47.000Z"
 completedAt: null
-labels: ["P0", "phase-1", "openai"]
-order: "a7"
+labels: ["P0", "phase-1", "openai", "stage-1"]
+order: "a9"
 ---
 
 # 1.2 Moderations POST v1 moderations
+
+**Plan (2027-01-01):** stage 1 (Models and endpoints), step 5 of 17
+
+**State:** built and committed in `13e792a` (2027-01-01). What is left is the check against the live provider. It is part of "End-to-end test of all models and endpoints".
 
 **Roadmap:** 1.2 · **Priority:** P0 · **Needs:** 1.1
 

@@ -5,13 +5,15 @@ priority: "low"
 assignee: null
 dueDate: null
 created: "2026-12-12T18:28:01.000Z"
-modified: "2026-12-12T18:28:01.000Z"
+modified: "2027-01-01T18:30:47.000Z"
 completedAt: null
 labels: ["P2", "phase-1b"]
-order: "aB"
+order: "aU"
 ---
 
 # 1.3b Rerank via NVIDIA NIM ranking
+
+**Updated 2027-01-01:** not now. When a customer needs it, add it as one more provider type of the custom provider, not as a new provider package.
 
 **Roadmap:** 1.3b · **Priority:** P2 · **Needs:** 1.3a
 

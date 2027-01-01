@@ -266,6 +266,8 @@ func (ds *DiffractLLMServer) GenericRequestHandler(w http.ResponseWriter, r *htt
 		ds.responses(rctx, desc, provInstance, cred, pricing, dfRequest)
 	case kinds.EmbeddingRequest:
 		ds.embeddings(rctx, desc, provInstance, cred, pricing, dfRequest.(*kinds.DiffractLLMEmbeddingRequest))
+	case kinds.RerankRequest:
+		ds.rerank(rctx, desc, provInstance, cred, pricing, dfRequest.(*kinds.DiffractLLMRerankRequest))
 	case kinds.ModerationRequest:
 		ds.moderations(rctx, desc, provInstance, cred, dfRequest.(*kinds.DiffractLLMModerationRequest))
 	default:

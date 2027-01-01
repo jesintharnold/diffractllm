@@ -5,10 +5,10 @@ priority: "medium"
 assignee: null
 dueDate: null
 created: "2026-12-25T18:00:54.964Z"
-modified: "2026-12-25T18:00:54.964Z"
+modified: "2027-01-01T18:30:47.000Z"
 completedAt: null
 labels: ["console", "ui", "design-v2"]
-order: "aM"
+order: "aQ"
 ---
 
 # Console v2 follow-up: gateway settings data and the quality pass

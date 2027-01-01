@@ -5,10 +5,10 @@ priority: "medium"
 assignee: null
 dueDate: null
 created: "2026-12-12T18:28:01.000Z"
-modified: "2026-12-12T23:04:22.173Z"
+modified: "2027-01-01T18:30:47.000Z"
 completedAt: null
 labels: ["P1", "phase-3", "openai", "security"]
-order: "a4"
+order: "aS"
 ---
 
 # 3.1 Stored chat completions

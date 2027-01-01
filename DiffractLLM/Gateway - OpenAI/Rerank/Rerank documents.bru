@@ -1,0 +1,40 @@
+meta {
+  name: Rerank documents
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{URL}}/openai/v1/rerank
+  body: json
+  auth: inherit
+}
+
+headers {
+  Authorization: {{DIFFRACTLLM-TOKEN}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "model": "azure/cohere-rerank-v4.0-pro",
+    "query": "what is the capital of france",
+    "documents": [
+      "Berlin is the capital of Germany",
+      "Paris is the capital of France",
+      "Bananas are yellow"
+    ],
+    "top_n": 2
+  }
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
+
+docs {
+  Sent to Cohere rerank on Azure; the answer comes back as it is. v4 models are billed per query,
+  v5 models per input token. With no Azure deployment, run `mocks/rerank/main.py` and point an
+  Azure credential at http://127.0.0.1:9100 with the key `mock-key`.
+}

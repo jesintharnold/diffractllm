@@ -118,6 +118,19 @@ var OpenAIDescriptors = []providers.RouteDescriptor{
 		FromDiffractError: openAIError,
 		AddToRoute:        true,
 	},
+	{
+		SDK:         kinds.ProviderOpenAI,
+		Method:      http.MethodPost,
+		Path:        "/v1/rerank",
+		RequestKind: kinds.RerankRequest,
+		NewRequest:  func() any { return &kinds.DiffractLLMRerankRequest{} },
+		ToDiffract: func(req any, rctx *reqctx.DiffractLLMContext) any {
+			return ToDMRerankRequest(req.(*kinds.DiffractLLMRerankRequest), rctx)
+		},
+		FromDiffract:      func(res any) any { return res.(*kinds.DiffractLLMRerankResponse).Raw },
+		FromDiffractError: openAIError,
+		AddToRoute:        true,
+	},
 	objectRoute(http.MethodGet, "/v1/responses/:response_id", kinds.ResponsesRetrieveRequest),
 	objectRoute(http.MethodDelete, "/v1/responses/:response_id", kinds.ResponsesDeleteRequest),
 	objectRoute(http.MethodGet, "/v1/responses/:response_id/input_items", kinds.ResponsesInputItemsRequest),

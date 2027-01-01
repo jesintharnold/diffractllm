@@ -19,6 +19,7 @@ var (
 	_ providers.ResponsesProvider          = (*AzureProvider)(nil)
 	_ providers.ResponsesLifecycleProvider = (*AzureProvider)(nil)
 	_ providers.EmbeddingsProvider         = (*AzureProvider)(nil)
+	_ providers.RerankProvider             = (*AzureProvider)(nil)
 )
 
 func (ap *AzureProvider) Responses(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMResponsesRequest, cred *credential.Credential) (*kinds.DiffractLLMResponsesResponse, *errs.DiffractLLMError) {
@@ -79,7 +80,15 @@ func (ap *AzureProvider) Embeddings(rctx *reqctx.DiffractLLMContext, req *kinds.
 	return openai.HandleEmbeddings(rctx, ap.Transport, cfg)
 }
 
-// responsesCall builds one Azure Responses or embeddings call: {endpoint}/openai plus the OpenAI path of rctx.RequestKind, the
+func (ap *AzureProvider) Rerank(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMRerankRequest, cred *credential.Credential) (*kinds.DiffractLLMRerankResponse, *errs.DiffractLLMError) {
+	cfg, derr := ap.responsesCall(rctx, cred, http.MethodPost, nil, "", req.Raw, "", false)
+	if derr != nil {
+		return nil, derr
+	}
+	return openai.HandleRerank(rctx, ap.Transport, cfg)
+}
+
+// responsesCall builds one Azure Responses, embeddings or rerank call: {endpoint}/openai plus the OpenAI path of rctx.RequestKind, the
 // path parameters and the client's query, and the client body with model set to the alias's deployment (nil for
 // calls with no body). Azure has no deployment-style route for Responses, so an alias's route_style and
 // api_version apply to chat and embeddings only.
@@ -90,7 +99,11 @@ func (ap *AzureProvider) responsesCall(rctx *reqctx.DiffractLLMContext, cred *cr
 	if cred.Endpoint == "" {
 		return nil, errs.NewInternalError("azure-provider", "endpoint is required", nil)
 	}
-	target, err := openai.ObjectURL(strings.TrimRight(cred.Endpoint, "/")+"/openai", rctx.RequestKind, params, rawQuery)
+	base := "/openai"
+	if rctx.RequestKind == kinds.RerankRequest {
+		base = "/providers/cohere"
+	}
+	target, err := openai.ObjectURL(strings.TrimRight(cred.Endpoint, "/")+base, rctx.RequestKind, params, rawQuery)
 	if err != nil {
 		return nil, errs.NewInternalError("azure-provider", "building url", err)
 	}

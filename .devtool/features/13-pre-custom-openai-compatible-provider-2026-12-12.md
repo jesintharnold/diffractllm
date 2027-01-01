@@ -1,38 +1,40 @@
 ---
 id: "13-pre-custom-openai-compatible-provider-2026-12-12"
-status: "backlog"
-priority: "medium"
+status: "todo"
+priority: "high"
 assignee: null
 dueDate: null
 created: "2026-12-12T18:28:01.000Z"
-modified: "2026-12-12T18:28:01.000Z"
+modified: "2027-01-01T18:41:22.000Z"
 completedAt: null
-labels: ["P1", "phase-1b", "decision-needed"]
-order: "a8"
+labels: ["P1", "stage-1"]
+order: "a0"
 ---
 
-# 1.3-pre Custom OpenAI-compatible provider
+# 1.3-pre Custom provider
 
-**Roadmap:** 1.3-pre · **Priority:** P1 · **Needs:** Phase 0, and a product decision first
+**Plan (2027-01-01):** stage 1 (Models and endpoints), step 1 of 17
+
+**Roadmap:** 1.3-pre · **Plan:** `reference/documentation/provider-architecture-plan.md` (version 5, for review). No code is written.
 
 ## Why
-Rerank (and chat) against a self-hosted server such as vLLM, Ollama or LM Studio fails three ways
-today:
-1. The OpenAI provider requires an API key ("missing api key", `provider.go:218`); self-hosted
-   servers usually have none.
-2. Private addresses are blocked unless `allow_private_network` is set (`network.go:49`), and that is
-   per PROVIDER, so it would also open OpenAI's real endpoint to private addresses.
-3. The model-access hook refuses models not in the catalog ("unknown model").
+An admin cannot add a self-hosted or compatible model server (vLLM, Ollama, LM Studio, a Cohere model on Azure).
+The OpenAI provider needs an API key, private addresses are blocked, and the gateway refuses models that are not in the catalog.
 
 ## What
-Use `kinds.ProviderCustom` (exists, unused, `provider.go:16`) with:
-- an API key that is optional per credential;
-- `allow_private_network` per credential, not per provider;
-- models declared on the credential, with a custom price or $0, so the model-access hook and billing
-  see them.
-This also opens vLLM, Ollama and LM Studio for chat, not only for rerank.
+- The admin adds a provider in the console: name, provider type (OpenAI or Azure), auth mode, base URL, endpoints and models with a price.
+- One custom provider serves chat, Responses, embeddings and rerank.
+- The built-in OpenAI and Azure providers do not change. They answer "not supported" for rerank and OCR.
+
+## Open points
+Version 5 of the plan (2027-01-02) now covers the prices, the rerank unit, the endpoints for each model, the secret rule, the load order and the endpoint filter.
+It also stops the catalog sync from writing feed models into a custom provider with the same name.
+- [ ] Decide: no read or delete of stored responses; the price is mandatory and `0` is permitted; send the original chat body.
 
 ## Done when
-- [ ] The decision is recorded; a keyless private vLLM credential serves chat with a declared model.
+- [ ] Version 5 is approved.
+- [ ] A custom provider on a private address with no key serves chat, Responses, embeddings and rerank.
+- [ ] The request log shows the tokens and the cost.
+- [ ] The console can add, edit and delete a custom provider.
 
-Source: `reference/documentation/endpoint-roadmap-response.llm.txt` and roadmap v2 (dc2a630).
+Sources: `_review/codex-provider-issue.md` and the discussion of 2027-01-01.

@@ -5,13 +5,18 @@ priority: "high"
 assignee: null
 dueDate: null
 created: "2026-12-23T18:58:18.253Z"
-modified: "2026-12-23T18:58:18.253Z"
+modified: "2027-01-01T18:30:47.000Z"
 completedAt: null
-labels: ["admin-api", "security", "console"]
-order: "aL"
+labels: ["admin-api", "security", "console", "stage-2"]
+order: "aA"
 ---
 
 # Admin API: login, safe retries and lost-update protection
+
+**Plan (2027-01-01):** stage 2 (Safe to run), step 6 of 17
+
+**First part only:** one admin login (part 1). Single sign-on, more users and roles have their own cards in stage 3.
+The origin check is already in the code (`internal/server/admin.go`).
 
 **Status:** not designed. Each part below needs a design and an approval before code.
 **Related:** `reference/documentation/console-v2-plan.md`, sections 7.3 and 11.5.
@@ -52,7 +57,7 @@ Proposed direction: the address and login page of LiteLLM, the cookie and the se
 - Virtual key create and update always return 400 on an error. Use 404, 409 and 500 where they apply.
 
 ## Later
-- SSO (OIDC, SAML), more than one user, roles, audit log.
+- Audit log. Single sign-on, more users and roles moved to their own cards (steps 10 and 12).
 
 ## To decide
 - [ ] Where the first user name and password come from: environment, config file or a setup page.

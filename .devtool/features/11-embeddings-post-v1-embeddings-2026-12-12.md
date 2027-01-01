@@ -1,17 +1,21 @@
 ---
 id: "11-embeddings-post-v1-embeddings-2026-12-12"
-status: "todo"
+status: "review"
 priority: "high"
 assignee: null
 dueDate: null
 created: "2026-12-12T18:28:01.000Z"
-modified: "2026-12-12T18:28:01.000Z"
+modified: "2027-01-01T18:30:47.000Z"
 completedAt: null
-labels: ["P0", "phase-1", "openai", "azure", "billing"]
-order: "a6"
+labels: ["P0", "phase-1", "openai", "azure", "billing", "stage-1"]
+order: "a8"
 ---
 
 # 1.1 Embeddings POST v1 embeddings
+
+**Plan (2027-01-01):** stage 1 (Models and endpoints), step 5 of 17
+
+**State:** built and committed in `13e792a` (2027-01-01). What is left is the check against the live provider. It is part of "End-to-end test of all models and endpoints".
 
 **Roadmap:** 1.1 · **Priority:** P0 · **Needs:** Phase 0
 

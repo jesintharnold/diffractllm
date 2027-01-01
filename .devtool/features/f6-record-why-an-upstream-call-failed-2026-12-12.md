@@ -5,13 +5,15 @@ priority: "medium"
 assignee: null
 dueDate: null
 created: "2026-12-12T18:28:01.000Z"
-modified: "2026-12-12T18:28:01.000Z"
+modified: "2027-01-01T18:30:47.000Z"
 completedAt: null
-labels: ["P1", "phase-0", "observability"]
-order: "a6"
+labels: ["P1", "phase-0", "observability", "stage-2"]
+order: "aD"
 ---
 
 # F6 Record why an upstream call failed
+
+**Plan (2027-01-01):** stage 2 (Safe to run), step 8 of 17
 
 **Roadmap:** F6 · **Priority:** P1 · **Needs:** nothing (any time)
 

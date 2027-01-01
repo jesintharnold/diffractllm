@@ -35,6 +35,10 @@ type EmbeddingsProvider interface {
 	Embeddings(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMEmbeddingRequest, cred *credential.Credential) (*kinds.DiffractLLMEmbeddingResponse, *errs.DiffractLLMError)
 }
 
+type RerankProvider interface {
+	Rerank(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMRerankRequest, cred *credential.Credential) (*kinds.DiffractLLMRerankResponse, *errs.DiffractLLMError)
+}
+
 type ModerationsProvider interface {
 	Moderations(rctx *reqctx.DiffractLLMContext, req *kinds.DiffractLLMModerationRequest, cred *credential.Credential) (*kinds.DiffractLLMModerationResponse, *errs.DiffractLLMError)
 }

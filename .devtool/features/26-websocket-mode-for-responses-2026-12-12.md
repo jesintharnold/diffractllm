@@ -5,10 +5,10 @@ priority: "low"
 assignee: null
 dueDate: null
 created: "2026-12-12T18:28:01.000Z"
-modified: "2026-12-12T18:28:01.000Z"
+modified: "2027-01-01T18:30:47.000Z"
 completedAt: null
 labels: ["on-hold", "phase-2", "responses"]
-order: "aE"
+order: "aX"
 ---
 
 # 2.6 WebSocket mode for Responses

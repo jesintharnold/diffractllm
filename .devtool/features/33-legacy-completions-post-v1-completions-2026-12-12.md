@@ -5,10 +5,10 @@ priority: "low"
 assignee: null
 dueDate: null
 created: "2026-12-12T18:28:01.000Z"
-modified: "2026-12-12T18:28:01.000Z"
+modified: "2027-01-01T18:30:47.000Z"
 completedAt: null
 labels: ["P2", "phase-3", "openai", "azure", "billing"]
-order: "aA"
+order: "aW"
 ---
 
 # 3.3 Legacy completions POST v1 completions

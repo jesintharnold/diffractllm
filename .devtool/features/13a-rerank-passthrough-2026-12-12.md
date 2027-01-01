@@ -1,31 +1,32 @@
 ---
 id: "13a-rerank-passthrough-2026-12-12"
-status: "backlog"
-priority: "medium"
+status: "in-progress"
+priority: "high"
 assignee: null
 dueDate: null
 created: "2026-12-12T18:28:01.000Z"
-modified: "2026-12-12T18:28:01.000Z"
+modified: "2027-01-01T18:30:47.000Z"
 completedAt: null
-labels: ["P1", "phase-1b", "billing"]
-order: "a9"
+labels: ["P1", "billing", "stage-1"]
+order: "a1"
 ---
 
-# 1.3a Rerank passthrough
+# 1.3a Rerank
 
-**Roadmap:** 1.3a · **Priority:** P1 · **Needs:** 1.3-pre, or V5 = Azure serves rerank
+**Plan (2027-01-01):** stage 1 (Models and endpoints), step 2 of 17
+
+**Roadmap:** 1.3a · **Needs:** the custom provider (1.3-pre)
 
 ## Why
-RAG pipelines rerank retrieved documents. Rerank is not an OpenAI endpoint; "OpenAI-compatible" RAG
-tools call the vLLM / Jina / Cohere-v1 shape, and the Cohere SDK calls Cohere v2. The catalog prices
-42 rerank models (per query and per token).
+RAG applications use rerank to put the best documents first.
 
-## What
-- Routes: `POST /openai/v1/rerank` (vLLM/Jina/Cohere-v1 shape) and `POST /cohere/v2/rerank`
-  (Cohere v2 shape; new SDK group "cohere"). Both map to DiffractLLMRerankRequest / Response.
-- Billing: per query and/or per token, from the catalog row (V4).
+## State
+The code for `POST /openai/v1/rerank` is written and tested with mock servers. It is **not committed**.
+The call now sits in the `openai` provider. It must move to the custom provider. OpenAI and Azure then answer "not supported".
 
 ## Done when
-- [ ] Tests: top_n; return_documents true/false; index order kept; empty documents → 400.
-
-Source: `reference/documentation/endpoint-roadmap-response.llm.txt` and roadmap v2 (dc2a630).
+- [ ] The call is in `internal/providers/custom/rerank.go`.
+- [ ] The gateway reads the usage that vLLM sends.
+- [ ] The price for each search and for each 1M tokens is correct.
+- [ ] One live call to Azure rerank works through a custom provider of type Azure.
+- [ ] The code is committed together with the custom provider.

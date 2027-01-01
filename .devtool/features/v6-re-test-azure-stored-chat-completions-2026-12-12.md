@@ -5,10 +5,10 @@ priority: "low"
 assignee: null
 dueDate: null
 created: "2026-12-12T18:28:01.000Z"
-modified: "2026-12-12T18:28:01.000Z"
+modified: "2027-01-01T18:30:47.000Z"
 completedAt: null
 labels: ["P2", "verify", "azure"]
-order: "aD"
+order: "aY"
 ---
 
 # V6 Re-test Azure stored chat completions

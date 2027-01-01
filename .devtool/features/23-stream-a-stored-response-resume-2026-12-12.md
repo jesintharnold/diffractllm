@@ -5,13 +5,15 @@ priority: "medium"
 assignee: null
 dueDate: null
 created: "2026-12-12T18:28:01.000Z"
-modified: "2026-12-12T18:28:01.000Z"
+modified: "2027-01-01T18:30:47.000Z"
 completedAt: null
-labels: ["P1", "phase-2", "responses", "openai", "azure"]
-order: "a2"
+labels: ["P1", "phase-2", "responses", "openai", "azure", "stage-1"]
+order: "a5"
 ---
 
 # 2.3 Stream a stored response resume
+
+**Plan (2027-01-01):** stage 1 (Models and endpoints), step 3 of 17
 
 **Roadmap:** 2.3 · **Priority:** P1 · **Needs:** 2.2 (same change set is fine)
 

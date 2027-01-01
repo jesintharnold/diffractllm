@@ -5,10 +5,10 @@ priority: "medium"
 assignee: null
 dueDate: null
 created: "2026-12-27T18:49:35.911Z"
-modified: "2026-12-27T18:49:35.912Z"
+modified: "2027-01-01T18:30:47.000Z"
 completedAt: null
 labels: ["bug", "metrics", "storage", "embeddings"]
-order: "aN"
+order: "aO"
 ---
 
 # Bug: full payload mode stores embedding vectors

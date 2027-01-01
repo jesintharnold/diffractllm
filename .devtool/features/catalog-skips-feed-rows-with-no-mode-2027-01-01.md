@@ -5,10 +5,10 @@ priority: "medium"
 assignee: null
 dueDate: null
 created: "2027-01-01T14:39:34.041Z"
-modified: "2027-01-01T14:39:34.041Z"
+modified: "2027-01-01T18:30:47.000Z"
 completedAt: null
 labels: ["catalog", "pricing"]
-order: "aO"
+order: "aP"
 ---
 
 # Catalog skips feed rows that have no model type

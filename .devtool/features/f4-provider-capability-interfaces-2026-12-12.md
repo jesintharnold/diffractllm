@@ -1,17 +1,19 @@
 ---
 id: "f4-provider-capability-interfaces-2026-12-12"
-status: "todo"
-priority: "high"
+status: "backlog"
+priority: "medium"
 assignee: null
 dueDate: null
 created: "2026-12-12T18:28:01.000Z"
-modified: "2026-12-12T23:04:22.173Z"
+modified: "2027-01-01T18:30:47.000Z"
 completedAt: null
 labels: ["P0", "phase-0", "foundation"]
-order: "a4"
+order: "aR"
 ---
 
 # F4 Provider capability interfaces
+
+**Updated 2027-01-01:** no separate work. Each interface comes with its endpoint. Embeddings and moderations are committed. Rerank is written but not committed.
 
 **Roadmap:** F4 · **Priority:** P0 · **Needs:** F2 ✓
 

@@ -1,17 +1,21 @@
 ---
 id: "25-responses-to-chat-bridge-reject-never-drop-2026-12-12"
-status: "backlog"
-priority: "medium"
+status: "todo"
+priority: "high"
 assignee: null
 dueDate: null
 created: "2026-12-12T18:28:01.000Z"
-modified: "2026-12-12T18:28:01.000Z"
+modified: "2027-01-01T18:30:47.000Z"
 completedAt: null
-labels: ["P1", "phase-2", "responses", "azure"]
-order: "a3"
+labels: ["P1", "phase-2", "responses", "azure", "stage-1"]
+order: "a2"
 ---
 
 # 2.5 Responses to Chat bridge reject never drop
+
+**Plan (2027-01-01):** stage 1 (Models and endpoints), step 3 of 17
+
+The bridge comes before OCR, because most custom servers serve only chat. It lets them answer Responses calls too.
 
 **Roadmap:** 2.5 · **Priority:** P1 · **Needs:** Phase 0 (in parallel with 2.1–2.3, different files)
 

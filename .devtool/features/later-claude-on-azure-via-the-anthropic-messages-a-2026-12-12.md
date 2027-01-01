@@ -5,10 +5,10 @@ priority: "low"
 assignee: null
 dueDate: null
 created: "2026-12-12T18:28:01.000Z"
-modified: "2026-12-12T18:28:01.000Z"
+modified: "2027-01-01T18:30:47.000Z"
 completedAt: null
 labels: ["later", "azure", "anthropic"]
-order: "aH"
+order: "aa"
 ---
 
 # Later Claude on Azure via the Anthropic Messages API

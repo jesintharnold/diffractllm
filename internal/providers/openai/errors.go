@@ -1,6 +1,7 @@
 package openai
 
 import (
+	"cmp"
 	"encoding/json"
 
 	"github.com/bytedance/sonic"
@@ -45,10 +46,13 @@ func ToOpenAIError(e *errs.DiffractLLMError) *OpenAIErrorResponse {
 }
 
 func ParseError(provider kinds.Provider, safeURL string, status int, body []byte) *errs.DiffractLLMError {
-	var e OpenAIErrorResponse
+	var e struct {
+		OpenAIErrorResponse
+		Message string `json:"message"` // Cohere sends only this
+	}
 	_ = sonic.Unmarshal(body, &e)
 
-	msg := string(body)
+	msg := cmp.Or(e.Message, string(body))
 	if e.Error != nil && e.Error.Message != "" {
 		msg = e.Error.Message
 	}

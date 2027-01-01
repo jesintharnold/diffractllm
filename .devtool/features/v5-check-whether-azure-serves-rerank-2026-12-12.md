@@ -5,13 +5,15 @@ priority: "medium"
 assignee: null
 dueDate: null
 created: "2026-12-12T18:28:01.000Z"
-modified: "2026-12-12T18:28:01.000Z"
+modified: "2027-01-01T18:30:47.000Z"
 completedAt: null
 labels: ["P1", "phase-1b", "verify", "azure"]
-order: "a7"
+order: "aN"
 ---
 
 # V5 Check whether Azure serves rerank
+
+**Updated 2027-01-01:** the built-in Azure provider will not serve rerank. Do this check through a custom provider of type Azure (card 1.3a).
 
 **Roadmap:** V5 · **Priority:** P1 · **Needs:** nothing (a cheap live check)
 

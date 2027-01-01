@@ -28,6 +28,7 @@ var openAIPaths = map[kinds.RequestKind]string{
 	kinds.ChatRequest:                 "/v1/chat/completions",
 	kinds.EmbeddingRequest:            "/v1/embeddings",
 	kinds.ModerationRequest:           "/v1/moderations",
+	kinds.RerankRequest:               "/v2/rerank", // Cohere's path; OpenAI has no rerank
 	kinds.ResponsesRequest:            "/v1/responses",
 	kinds.ResponsesRetrieveRequest:    "/v1/responses/" + responseIDParam,
 	kinds.ResponsesDeleteRequest:      "/v1/responses/" + responseIDParam,

@@ -27,7 +27,7 @@ func TestModels(t *testing.T) {
 	t.Run("served types", func(t *testing.T) {
 		assert.True(t, openai.ServesModelType(kinds.ModelTypeChat))
 		assert.True(t, openai.ServesModelType(kinds.ModelTypeEmbedding))
-		assert.False(t, openai.ServesModelType(kinds.ModelTypeRerank))
+		assert.True(t, openai.ServesModelType(kinds.ModelTypeRerank))
 		assert.False(t, openai.ServesModelType(kinds.ModelTypeUnknown))
 		assert.True(t, (&catalog.ModelCatalog{}).LastSyncAt().IsZero())
 	})
